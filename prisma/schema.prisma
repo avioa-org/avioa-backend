@@ -398,6 +398,9 @@ model User {
 
   signature Signature? @relation(fields: [signatureId], references: [signatureId])
 
+  scheduledBirthdayMessages        ScheduledBirthdayMessage[] @relation("ScheduledBirthdayUser")
+  scheduledBirthdayMessagesCreated ScheduledBirthdayMessage[] @relation("ScheduledBirthdayCreator")
+
   // Empleado -> lider
   leader      User?  @relation("EmployeeLeader", fields: [leaderId], references: [userId])
   teamMembers User[] @relation("EmployeeLeader")
@@ -2041,3 +2044,21 @@ model CommercialQuickReply {
 
   @@map("commercial_quick_replies")
 }
+
+model ScheduledBirthdayMessage {
+  scheduledBirthdayMessageId String   @id @default(uuid()) @map("scheduled_birthday_message_id")
+  userId                     String   @map("user_id")
+  year                       Int
+  content                    String   @db.Text
+  createdById                String   @map("created_by_id")
+  createdAt                  DateTime @default(now()) @map("created_at")
+  updatedAt                  DateTime @updatedAt @map("updated_at")
+
+  user      User @relation("ScheduledBirthdayUser", fields: [userId], references: [userId], onDelete: Cascade)
+  createdBy User @relation("ScheduledBirthdayCreator", fields: [createdById], references: [userId])
+
+  @@unique([userId, year])
+  @@index([year])
+  @@map("scheduled_birthday_messages")
+}
+
