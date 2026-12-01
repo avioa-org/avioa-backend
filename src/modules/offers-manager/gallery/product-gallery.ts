@@ -1,0 +1,171 @@
+import { build, detail } from '../../offers-query/domain/query-engine';
+import type { OffersWorkspaceSnapshot } from '../types/offers-manager.native.types';
+
+/** Read-only view over saved Product offers. The commercial engine owns eligibility of
+ * dates, prices, options and the exact bot message; no Hunter capture is loaded. */
+export class ProductGalleryError extends Error {
+  constructor(readonly status: 400 | 404, message: string) { super(message); }
+}
+const bad = (message: string): never => { throw new ProductGalleryError(400, message); };
+const missing = (): never => { throw new ProductGalleryError(404, 'La oferta ya no está disponible en la vitrina.'); };
+const str = (value: unknown): string => typeof value === 'string' ? value : '';
+const norm = (value: unknown) => str(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const unique = (values: (string | null)[]) => [...new Set(values.filter((s): s is string => typeof s === 'string' && !!s.trim()))].sort((a,b) => a.localeCompare(b,'es'));
+const short = (value: string, length: number) => value.length > length ? value.slice(0, length).trimEnd() + '…' : value;
+const safeId = /^p_[A-Za-z0-9_-]{1,2046}$/;
+const types = ['vuelo_hotel', 'crucero', 'circuito', 'otro'] as const;
+const orders = ['actualizacion','nombre','precio','precio_desc','salida'] as const;
+type OfferType = typeof types[number];
+type Order = typeof orders[number];
+type Price = { valor: number; moneda: string; unidad: string; ocupacion_base: number | null };
+type City = { codigo: string | null; nombre: string | null };
+type Option = { id: string; hotel: { id: string | null; nombre: string | null }; habitacion: string | null; regimen: string | null; dias: number | null; noches: number | null; fecha_salida: string | null; fecha_regreso: string | null; texto_fecha: string | null; precio: Price };
+type Group = { id: string; fuente: 'producto'; titulo: string; origen: City; destino: City; tipo: OfferType; options: Option[] };
+type RecordOffer = OffersWorkspaceSnapshot['payload']['offers'][number];
+type HotelPhoto = { nombre?: unknown; destino?: unknown; destino_hotel?: unknown; aprobado?: unknown; fotos_autorizadas?: unknown; fotos?: unknown };
+export type GalleryFilters = { search: string; destino: string; origen: string; regimen: string; tipo: '' | OfferType; orden: Order; page: number; limit: 12 | 24 | 48 };
+export type GalleryDetailFilters = { opcion: string; page: number };
+
+function readQuery(input: unknown, allowed: readonly string[]): Record<string,string> {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) bad('Consulta inválida.');
+  const out: Record<string,string> = {};
+  for (const [key, value] of Object.entries(input as Record<string,unknown>)) {
+    if (!allowed.includes(key) || typeof value !== 'string' || value.length > 240) bad('Filtro inválido: ' + key);
+    out[key] = (value as string).trim();
+  }
+  return out;
+}
+function positiveInt(value: string | undefined, fallback: number, max: number) {
+  if (!value) return fallback;
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) < 1 || Number(value) > max) bad('Paginación inválida.');
+  return Number(value);
+}
+export function parseGalleryFilters(input: unknown = {}): GalleryFilters {
+  const q = readQuery(input, ['search','destino','origen','regimen','tipo','orden','page','limit']);
+  const limit = positiveInt(q.limit,12,48);
+  if (![12,24,48].includes(limit)) bad('Elige 12, 24 o 48 ofertas por página.');
+  if (q.tipo && !(types as readonly string[]).includes(q.tipo)) bad('Tipo de plan inválido.');
+  if (q.orden && !(orders as readonly string[]).includes(q.orden)) bad('Orden inválido.');
+  return { search:q.search || '', destino:q.destino || '', origen:q.origen || '', regimen:q.regimen || '', tipo:(q.tipo || '') as GalleryFilters['tipo'], orden:(q.orden || 'actualizacion') as Order, page:positiveInt(q.page,1,100000), limit:limit as GalleryFilters['limit'] };
+}
+export function parseGalleryDetailFilters(input: unknown = {}): GalleryDetailFilters {
+  const q = readQuery(input, ['opcion','page']);
+  if (q.opcion && !/^popt_[a-f0-9]{28}$/.test(q.opcion)) bad('Opción inválida.');
+  return { opcion:q.opcion || '', page:positiveInt(q.page,1,100000) };
+}
+
+export function isGalleryOffer(o: RecordOffer) {
+  const source = str(o.source).toUpperCase();
+  // An explicitly saved, published derivative is an offer in the manager, not a live catalogue row.
+  // Pilots and automatic/imported Hunter rows do not belong to the Product showcase.
+  return o.status === 'PUBLICADA_DEMO' && o.archived !== true && o.priceConfirmed === true && o.availabilityConfirmed === true &&
+    (!source.startsWith('CAZADOR') || source === 'CAZADOR_DIRECTO_V2') && (!o.pilotReference || o.pilotEdited === true);
+}
+function modelFor(snapshot: OffersWorkspaceSnapshot, now: number) {
+  const offers = snapshot.payload.offers.filter(isGalleryOffer);
+  const byId = new Map(offers.map(o => ['p_' + Buffer.from(o.id).toString('base64url'), o]));
+  // Empty Hunter input and neutral Hunter-only config. Exactly the same Product option/message
+  // code as /ofertas-api, but never a Hunter DB read, API call or historical rate serialization.
+  const model = build({payload:{...snapshot.payload,offers},rows:[],config:{hotels:[],services:{transferGroups:[]}},revision:snapshot.revision,now});
+  return {model, byId, groups:model.groups as Group[]};
+}
+function priceKey(p: Price) { return [p.moneda,p.unidad,p.ocupacion_base ?? 'desconocida'].join('|'); }
+function publicPrice(p: Price): Price { return {valor:p.valor,moneda:p.moneda,unidad:p.unidad,ocupacion_base:p.ocupacion_base ?? null}; }
+function pricesFor(options: Option[]): Price[] {
+  const byBasis = new Map<string,Price>();
+  for (const option of options) {
+    const p = option.precio, key = priceKey(p), old = byBasis.get(key);
+    if (!old || old.valor > p.valor) byBasis.set(key,publicPrice(p));
+  }
+  return [...byBasis.values()].sort((a,b) => priceKey(a).localeCompare(priceKey(b)));
+}
+function approvedPhoto(g: Group, hotels: readonly HotelPhoto[]) {
+  const names = unique(g.options.map(o => o.hotel.nombre));
+  // Never imply that a multi-hotel offer is tied to just one hotel photograph.
+  if (names.length !== 1 || g.options.some(o => !o.hotel.nombre)) return null;
+  const name = norm(names[0]);
+  const matches = hotels.filter(h => norm(h.nombre) === name && name &&
+    (!!norm(g.destino.codigo) && norm(h.destino_hotel) === norm(g.destino.codigo) || !!norm(g.destino.nombre) && norm(h.destino) === norm(g.destino.nombre)));
+  if (matches.length !== 1 || matches[0].aprobado !== true || matches[0].fotos_autorizadas !== true || !Array.isArray(matches[0].fotos)) return null;
+  for (const value of matches[0].fotos) {
+    try {
+      const url = new URL(str(value));
+      if (url.protocol === 'https:' && url.hostname === 'cdn.travelconline.com' && !url.port && !url.username && !url.password) return url.href;
+    } catch { /* Invalid URL: keep looking for an authorized asset. */ }
+  }
+  return null;
+}
+const cityMatches = (c: City, value: string) => !value || norm(c.codigo) === norm(value) || norm(c.nombre) === norm(value);
+function filterOptions(g: Group, o: RecordOffer, q: GalleryFilters) {
+  if (!cityMatches(g.origen,q.origen) || !cityMatches(g.destino,q.destino) || q.tipo && q.tipo !== g.tipo) return [];
+  const words = norm(q.search).split(' ').filter(Boolean);
+  const common = [o.id,g.titulo,g.destino.nombre,g.destino.codigo,g.origen.nombre,g.origen.codigo,o.description].map(str).join(' ');
+  return g.options.filter(option => (!q.regimen || norm(q.regimen) === norm(option.regimen)) && words.every(word => norm(common + ' ' + str(option.hotel.nombre) + ' ' + str(option.hotel.id)).includes(word)));
+}
+function cityChoices(groups: Group[], key: 'origen'|'destino') {
+  const choices = new Map<string,string>();
+  for (const g of groups) {
+    const city = g[key], label = str(city.nombre) || str(city.codigo);
+    if (label) choices.set(label,label);
+  }
+  return [...choices.values()].sort((a,b)=>a.localeCompare(b,'es'));
+}
+function summary(g: Group, o: RecordOffer, options: Option[], hotels: readonly HotelPhoto[]) {
+  const names = unique(options.map(x=>x.hotel.nombre));
+  const duration = unique(options.map(x=>x.dias && x.noches ? `${x.dias} días / ${x.noches} noches` : x.noches ? `${x.noches} noches` : null));
+  const regimes = unique(options.map(x=>x.regimen));
+  return {
+    id:g.id, code:o.id, title:g.titulo, description:short(str(o.description).trim(),480),
+    origin:g.origen, destination:g.destino, type:g.tipo, photoUrl:approvedPhoto(g,hotels),
+    hotels:names.slice(0,3), hotelCount:names.length, durations:duration.slice(0,3), regimes:regimes.slice(0,6),
+    prices:pricesFor(options), optionCount:options.length, totalOptions:g.options.length,
+    nextDeparture:options.map(x=>x.fecha_salida).filter((x):x is string=>!!x).sort()[0] || null,
+    updatedAt:str(o.updatedAt) || null, hasPaymentPlan:!!str(o.internalPaymentPlan).trim(), hasAssembly:!!str(o.internalAssembly).trim(),
+  };
+}
+function compareSummary(a: ReturnType<typeof summary>, b: ReturnType<typeof summary>, order: Order) {
+  const byTitle = () => a.title.localeCompare(b.title,'es') || a.id.localeCompare(b.id);
+  if (order === 'nombre') return byTitle();
+  if (order === 'salida') return Number(!a.nextDeparture)-Number(!b.nextDeparture) || (a.nextDeparture || '').localeCompare(b.nextDeparture || '') || byTitle();
+  if (order === 'precio' || order === 'precio_desc') {
+    // Numeric comparisons only within a comparable currency/unit/occupancy group.
+    const ap = a.prices[0], bp = b.prices[0];
+    if (ap && bp) return priceKey(ap).localeCompare(priceKey(bp)) || (order==='precio' ? ap.valor-bp.valor : bp.valor-ap.valor) || byTitle();
+    return Number(!ap)-Number(!bp) || byTitle();
+  }
+  const stamp = (x: string | null) => { const t = x ? Date.parse(x) : NaN; return Number.isFinite(t) ? t : 0; };
+  return stamp(b.updatedAt)-stamp(a.updatedAt) || byTitle();
+}
+export function listProductGallery(snapshot: OffersWorkspaceSnapshot, input: unknown = {}, hotels: readonly HotelPhoto[] = [], now = Date.now()) {
+  const q = parseGalleryFilters(input), {groups,byId} = modelFor(snapshot,now);
+  const facets = { destinations:cityChoices(groups,'destino'), origins:cityChoices(groups,'origen'), regimes:unique(groups.flatMap(g=>g.options.map(o=>o.regimen))), types:unique(groups.map(g=>g.tipo)) };
+  const rows = groups.flatMap(g=>{
+    const o = byId.get(g.id)!;
+    const options = filterOptions(g,o,q);
+    return options.length ? [summary(g,o,options,hotels)] : [];
+  }).sort((a,b)=>compareSummary(a,b,q.orden));
+  const pageCount = Math.ceil(rows.length/q.limit), page = Math.min(q.page,Math.max(1,pageCount));
+  return { revision:snapshot.revision, total:rows.length, page, limit:q.limit, pageCount, facets, items:rows.slice((page-1)*q.limit,page*q.limit) };
+}
+function optionSummary(o: Option) {
+  return { id:o.id, hotel:o.hotel.nombre, room:o.habitacion, regime:o.regimen, days:o.dias, nights:o.noches, departure:o.fecha_salida, returnDate:o.fecha_regreso, dateText:o.texto_fecha, price:publicPrice(o.precio) };
+}
+export function readProductGallery(snapshot: OffersWorkspaceSnapshot, id: string, input: unknown = {}, now = Date.now()) {
+  if (typeof id !== 'string' || !safeId.test(id)) bad('Identificador de oferta inválido.');
+  const q = parseGalleryDetailFilters(input), {model,groups,byId} = modelFor(snapshot,now);
+  const g = groups.find(x=>x.id===id), o = byId.get(id);
+  if (!g || !o) return missing();
+  const selected = q.opcion ? g.options.find(x=>x.id===q.opcion) : null;
+  if (q.opcion && !selected) return missing();
+  const pageSize = 50, optionsPageCount = Math.ceil(g.options.length/pageSize), page = Math.min(q.page,Math.max(1,optionsPageCount));
+  // Same function, same group and option ID as GET /ofertas-api/ofertas/:id/mensaje.
+  // Do not use the editor preview or the search endpoint that appends alternatives.
+  const message = detail(model,id,q.opcion ? {fuente:'producto',opcion:q.opcion} : {fuente:'producto'},'mensaje').mensaje_whatsapp;
+  return {
+    id:g.id, code:o.id, title:g.titulo, description:str(o.description), revision:snapshot.revision,
+    message, paymentPlan:str(o.internalPaymentPlan), assembly:str(o.internalAssembly),
+    selectedOption:selected ? optionSummary(selected) : null,
+    options:g.options.slice((page-1)*pageSize,page*pageSize).map(optionSummary),
+    totalOptions:g.options.length, optionsPage:page, optionsPageCount,
+  };
+}
