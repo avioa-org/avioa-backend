@@ -10,12 +10,14 @@ import { PrismaModule } from 'src/infrastructure/prisma/prisma.module';
 import { OffersRuntimeModule } from 'src/infrastructure/offers-runtime/offers-runtime.module';
 import { OffersManagerNativeController } from './offers-manager.native.controller';
 import { OffersManagerNativeService } from './offers-manager.native.service';
+import { ProductGalleryController } from './gallery/product-gallery.controller';
 
 @Module({
   controllers: [
     OffersManagerController,
     OffersManagerNativeController,
     HunterCatalogController,
+    ProductGalleryController,
   ],
   providers: [
     OffersManagerService,
