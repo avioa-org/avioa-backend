@@ -29,6 +29,11 @@
         "include": "infrastructure/hunter-sync/*.cjs",
         "outDir": "dist/src",
         "watchAssets": true
+      },
+      {
+        "include": "modules/offers-manager/config/data/*.json",
+        "outDir": "dist/src",
+        "watchAssets": true
       }
     ]
   }

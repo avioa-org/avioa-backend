@@ -2,7 +2,7 @@ import { Controller, Get, Header, Param, Query, UseFilters, UseGuards } from '@n
 import { OffersQueryService } from './offers-query.service';
 import { OffersApiGuard } from './offers-api.guard';
 import { OffersApiFilter } from './offers-api.filter';
-const openapi = require('./openapi.json');
+import openapi from './openapi.json';
 
 @Controller('ofertas-api')
 @UseGuards(OffersApiGuard)

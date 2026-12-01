@@ -1,5 +1,5 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from '@nestjs/common';
-const { QueryError } = require('./engine.cjs');
+import { QueryError } from './domain/query-engine';
 @Catch()
 export class OffersApiFilter implements ExceptionFilter {
   private readonly logger = new Logger('OffersApi');

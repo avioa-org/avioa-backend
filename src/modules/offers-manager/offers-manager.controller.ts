@@ -1,4 +1,7 @@
 import { OffersApiFilter } from '../offers-query/offers-api.filter';
+import { ProductImportDto } from './dto/product-import.dto';
+import { OffersBackupService } from './exports/offers-backup.service';
+import { Readable } from 'node:stream';
 import {
   Body,
   Controller,
@@ -24,7 +27,10 @@ import {
 @Controller('offers-manager')
 @UseGuards(JwtAuthGuard)
 export class OffersManagerController {
-  constructor(private readonly offersManagerService: OffersManagerService) {}
+  constructor(
+    private readonly offersManagerService: OffersManagerService,
+    private readonly backup: OffersBackupService,
+  ) {}
 
   @Get('runtime')
   async runtime(@CurrentUser() user: ICurrentUser, @Res() res: Response) {
@@ -36,15 +42,17 @@ export class OffersManagerController {
       .send(await this.offersManagerService.getRuntimeHtml(user));
   }
 
-  @Get('hunter/status')
-  hunterStatus(@CurrentUser() user: ICurrentUser, @Res() res: Response) { return this.respond(user,'hunter/status','GET','',{},res); }
-  @Post('hunter/sync')
-  hunterSync(@CurrentUser() user: ICurrentUser, @Body() body: Record<string, unknown>, @Res() res: Response) { return this.respond(user,'hunter/sync','POST','',body||{},res); }
-
+  // Transitional backend endpoint only; the native frontend has no simulator route.
   @Post('simulation/query')
   @UseFilters(OffersApiFilter)
   @HttpCode(200)
-  simulationQuery(@CurrentUser() user: ICurrentUser, @Body() body: Record<string, unknown>, @Res() res: Response) { return this.respond(user, 'simulation/query', 'POST', '', body || {}, res); }
+  simulationQuery(
+    @CurrentUser() user: ICurrentUser,
+    @Body() body: Record<string, unknown>,
+    @Res() res: Response,
+  ) {
+    return this.respond(user, 'simulation/query', 'POST', '', body || {}, res);
+  }
 
   @Get('session')
   async session(@CurrentUser() user: ICurrentUser, @Res() res: Response) {
@@ -78,7 +86,28 @@ export class OffersManagerController {
 
   @Get('export-full')
   async exportFull(@CurrentUser() user: ICurrentUser, @Res() res: Response) {
-    return this.respond(user, 'export-full', 'GET', '', {}, res);
+    const iterator = this.backup.exportFull(user);
+    const first = await iterator.next(); // authorize/read head before sending HTTP headers
+    res
+      .status(200)
+      .setHeader('Cache-Control', 'no-store')
+      .setHeader('X-Content-Type-Options', 'nosniff');
+    res.type('application/x-ndjson; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      'attachment; filename="AVIOA_migracion_completa_r' +
+        JSON.parse(first.value).revision +
+        '.ndjson"',
+    );
+    const stream = Readable.from(
+      (async function* () {
+        if (!first.done) yield first.value;
+        yield* iterator;
+      })(),
+    );
+    stream.on('error', () => res.destroy());
+    res.on('close', () => stream.destroy());
+    stream.pipe(res);
   }
 
   @Get('history')
@@ -126,20 +155,34 @@ export class OffersManagerController {
   @HttpCode(200)
   async productImportPreview(
     @CurrentUser() user: ICurrentUser,
-    @Body() body: Record<string, unknown>,
+    @Body() body: ProductImportDto,
     @Res() res: Response,
   ) {
-    return this.respond(user, 'product-import/preview', 'POST', '', body, res);
+    return this.respond(
+      user,
+      'product-import/preview',
+      'POST',
+      '',
+      body as unknown as Record<string, unknown>,
+      res,
+    );
   }
 
   @Post('product-import/commit')
   @HttpCode(200)
   async productImportCommit(
     @CurrentUser() user: ICurrentUser,
-    @Body() body: Record<string, unknown>,
+    @Body() body: ProductImportDto,
     @Res() res: Response,
   ) {
-    return this.respond(user, 'product-import/commit', 'POST', '', body, res);
+    return this.respond(
+      user,
+      'product-import/commit',
+      'POST',
+      '',
+      body as unknown as Record<string, unknown>,
+      res,
+    );
   }
 
   private async respond(

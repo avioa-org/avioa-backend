@@ -36,6 +36,13 @@ export interface OfferVariant {
   currency: OfferCurrency;
   basis: string;
   occupancy: string;
+  /** Optional evidence for newly derived hunter tariffs; older documents are unchanged. */
+  sourceOccupancy?: {
+    schema: 'hunter-adults-only-v1';
+    distribution: string;
+    adults: number;
+    children: 0;
+  };
   meal: string;
   room: string;
   kind: OfferVariantKind;
