@@ -57,6 +57,7 @@ function piDates(text: any): any {
 // Original EXT-00309 PI_ROUTES
 const PI_ROUTES: any = [['san andres', 'ADZ', 'San Andrés'], ['cartagena', 'CTG', 'Cartagena'], ['santa marta', 'SMR', 'Santa Marta'], ['punta cana', 'PUJ', 'Punta Cana'], ['aruba', 'AUA', 'Aruba'], ['cancun', 'CUN', 'Cancún'], ['playa del carmen', 'CUN', 'Playa del Carmen'], ['curazao', 'CUR', 'Curazao'], ['buenos aires', 'BUE', 'Buenos Aires'], ['los cabos', 'SJD', 'Los Cabos'], ['jamaica', 'MBJ', 'Jamaica'], ['ciudad de mexico', 'MEX', 'Ciudad de México'], ['panama', 'PTY', 'Panamá'], ['peru', 'LIM', 'Perú'], ['madrid', 'MAD', 'Madrid'], ['miami', 'MIA', 'Miami'], ['orlando', 'MCO', 'Orlando'], ['amazonas', 'LET', 'Amazonas'], ['guajira', 'RCH', 'La Guajira'], ['rio de janeiro', 'RIO', 'Río de Janeiro'], ['europa', 'EUROPA', 'Europa']];
 PI_ROUTES.unshift(...[
+ ['rio + sao paulo', 'RIO', 'Río de Janeiro'], ['rio & sao paulo', 'RIO', 'Río de Janeiro'], ['rio e sao paulo', 'RIO', 'Río de Janeiro'],
  ['eje cafetero', 'PEI', 'Eje Cafetero'], ['dreams karibana', 'CTG', 'Cartagena'],
  ['naio', 'SMR', 'Palomino'], ['palomino', 'SMR', 'Palomino'],
  ['lima', 'LIM', 'Lima'], ['cuzco', 'CUZ', 'Cuzco'], ['cusco', 'CUZ', 'Cusco'],
@@ -73,7 +74,19 @@ function piSignature(o: any): any { return piNorm(o.workbookSourceText || o.sour
 function piParse(record: any, id: any, known: any = []): any {
     const text: any = record.text, datesText: any = record.dates || '', title: any = record.title || piClean(text.split('\n').find((x: any) => piClean(x)) || 'Oferta de Producto');
     const n: any = piNorm(title + '\n' + text), origin: any = record.origin || ({ medellin: 'MDE', bogota: 'BOG', cali: 'CLO', cartagena: 'CTG' }[(n.match(/\b(?:desde|saliendo de)\s+(medellin|bogota|cali|cartagena)\b/) || [])[1]]) || '';
-    const route: any = PI_ROUTES.find((r: any) => piNorm(title).includes(r[0])) || PI_ROUTES.find((r: any) => n.includes(r[0]));
+    const routeIn = (value: string): any => {
+        const normalized = piNorm(value).replace(/[^a-z0-9]+/g, ' ').trim();
+        const matches = PI_ROUTES.map((r: any) => {
+            const phrase = piNorm(r[0]).replace(/[^a-z0-9]+/g, ' ').trim();
+            const index = (' ' + normalized + ' ').indexOf(' ' + phrase + ' ');
+            return { route: r, index, length: phrase.length };
+        }).filter((m: any) => m.index >= 0).sort((a: any, b: any) => a.index - b.index || b.length - a.length);
+        return matches[0]?.route;
+    };
+    // Prefer the title and the commercial introduction; fees/transit cities are not the destination.
+    const introduction = text.split(/(?:no incluy|el (?:plan|paquete) incluye|^incluye\s*:)/im)[0];
+    const commercial = text.split(/no incluy/im)[0];
+    const route: any = routeIn(title) || routeIn(introduction) || routeIn(commercial);
     const o: any = { id, title, origin, dest: route?.[1] || '', destName: route?.[2] || '', kind: n.includes('crucero') ? 'CRUCERO' : 'VUELO_HOTEL', status: 'BORRADOR', source: 'PRODUCTO_IMPORTADO', sourceFile: record.file || 'Texto de Producto', sourceRow: record.row || null, workbookSourceText: text, sourceText: text, sourceDatesText: datesText, internalPaymentPlan: record.payment || '', internalAssembly: record.assembly || '', periods: [], variants: [], promos: [], charges: [], conditions: [], includes: [], excludes: [], itinerary: [], description: '', commercialMessage: '', messageMode: 'ESTRUCTURADO', defaultForDestination: false, priceConfirmed: false, availabilityConfirmed: false, publicNote: 'Precios sujetos a cambios por disponibilidad. Confirmar antes de reservar.', updatedAt: (new Date() as any).toISOString(), sourceIssues: [] };
     o.defaultForDestination = /respuesta principal para este destino/.test(piNorm(title));
     if (/^ofertas\b/.test(piNorm(title)) && /internacionales|nacionales|varios destinos/i.test(text)) {

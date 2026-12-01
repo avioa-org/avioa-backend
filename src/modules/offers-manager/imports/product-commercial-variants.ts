@@ -11,13 +11,28 @@ export function commercialChoices(text: string, context: {
   let year = '';
   const choices: any[] = [];
   for (let i = 0; i < lines.length; i++) {
-    const line = clean(lines[i]), n = norm(line);
+    const line = clean(lines[i]).replace(/^opci[oó]n\s+\d+\s*:\s*/i, ''), n = norm(line);
     if (/^20\d{2}$/.test(n)) { year = n; continue; }
     const mode = n.match(/^(sin tours|con tours(?: y traslados)?|sin vuelos|con vuelos|solo ciudad|solo playa)\b/);
     const occupancy = n.match(/^(?:acomodacion\s+|valor en acomodacion\s+)?(cuadruple|triple|doble)\b/);
     const duration = n.match(/^(\d+)\s*dias?[^\d]*(\d+)\s*noches?\b/);
     if (!mode && !occupancy && !duration) continue;
     let money = context.money(line);
+    let priceLine = i, separateNights = 0, separateDays = 0;
+    if (mode && !money) {
+      for (let j = i + 1; j < Math.min(lines.length, i + 9); j++) {
+        const next = clean(lines[j]), normalized = norm(next);
+        if (!next) continue;
+        const stay = normalized.match(/^(\d+)\s*dias?[^\d]*(\d+)\s*noches?\b/);
+        if (stay && !context.money(next)) { separateDays = +stay[1]; separateNights = +stay[2]; continue; }
+        if (/^(?:desde\b|precio\b|valor\b|USD\b|COP\b|US\$|\$)/i.test(next)) {
+          money = context.money(next);
+          if (money) priceLine = j;
+        }
+        // Never borrow a price across another option, an exclusion, or unrelated prose.
+        break;
+      }
+    }
     if (!money && occupancy) {
       // In a list USD on one row applies to the same list; no currency anywhere stays unknown.
       const amount = n.slice(occupancy[0].length).trim().match(/^(?:desde\s+)?([\d’'´.,]+)\s*$/);
@@ -29,18 +44,18 @@ export function commercialChoices(text: string, context: {
     }
     if (!money) continue;
     const label = mode ? line.match(/^(?:sin tours|con tours(?: y traslados)?|sin vuelos|con vuelos|solo ciudad|solo playa)/i)?.[0] : occupancy ? `Acomodación ${occupancy[1]}` : `${duration![1]} días / ${duration![2]} noches`;
-    const nights = duration ? +duration[2] : Number(n.match(/(\d+)\s*noches?/)?.[1]) || context.nights;
+    const nights = duration ? +duration[2] : separateNights || Number(n.match(/(\d+)\s*noches?/)?.[1]) || context.nights;
     const notes: string[] = [];
     if (mode?.[1] === 'sin tours') notes.push('No incluye tours.');
     if (mode?.[1] === 'sin vuelos') notes.push('No incluye vuelos.');
     if (mode?.[1] === 'con vuelos') notes.push('Incluye vuelos.');
     if (mode?.[1].startsWith('con tours')) {
-      for (let j = i + 1; j < lines.length && lines[j].trim(); j++) {
+      for (let j = priceLine + 1; j < lines.length && lines[j].trim(); j++) {
         if (/^(?:no incluye|importante|valor|sin tours|con tours)/.test(norm(clean(lines[j])))) break;
         notes.push(clean(lines[j]));
       }
     }
-    choices.push({ tag: year, nights, days: duration ? +duration[1] : Number(n.match(/(\d+)\s*dias?/)?.[1]) || 0,
+    choices.push({ tag: year, nights, days: duration ? +duration[1] : separateDays || Number(n.match(/(\d+)\s*dias?/)?.[1]) || 0,
       variants: [{ name: label, hotel: context.hotel, price: money.price, currency: money.currency,
         basis: context.basis, occupancy: occupancy ? occupancy[1].toUpperCase() : 'DOBLE', meal: context.meal,
         kind: 'HOTEL', room: '', notes: notes.join('\n'), availability: 'POR_CONFIRMAR' }], dates: [] });
