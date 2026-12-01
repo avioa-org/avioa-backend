@@ -48,7 +48,7 @@ test('La Romana lee listas USD incluso cuando la última fila omite moneda',()=>
  const o=offer(86);assert.deepEqual(o.variants.map(v=>[v.price,v.currency]),[[1169,'USD'],[1209,'USD'],[1299,'USD']]);assert.equal(o.periods[0].nights,9);
 });
 test('Islas Griegas conserva importes y deja moneda sin confirmar',()=>{
- const o=offer(95);assert.deepEqual(o.variants.map(v=>v.price),[549,669,779]);assert.ok(o.variants.every(v=>v.currency==='POR_CONFIRMAR'));
+ const r={...record(95),text:record(95).text.replace(/USD\s*/g,'')};const o=piParse(r,'UNKNOWN',[]);assert.deepEqual(o.variants.map(v=>v.price),[549,669,779]);assert.ok(o.variants.every(v=>v.currency==='POR_CONFIRMAR'));
 });
 test('Guatemala conserva duraciones y precios distintos, sin tratar gastos como tarifas',()=>{
  const o=offer(82);assert.deepEqual(o.periods.map(p=>p.nights),[3,4,5]);assert.deepEqual(o.variants.map(v=>v.price),[1499000,1799000,1999000]);
@@ -155,4 +155,41 @@ test('Santa Marta separa diciembre 2026 de las tarifas de 2027',()=>{
  const rows=o.variants.filter(v=>v.price===699000);assert.equal(rows.length,1);
  const p=o.periods.find(p=>p.id===rows[0].periodId);assert.ok([p,...p.extraDates].every(d=>d.start.startsWith('2026-12')));
  assert.equal(o.variants.filter(v=>v.price===899000).length,1);assert.ok(!o.sourceIssues.some(s=>s.includes('vincular')));
+});
+
+test('Río + São Paulo no se convierte en Lima por un impuesto en exclusiones',()=>{
+ const o=offer(75);assert.equal(o.dest,'RIO');assert.equal(o.origin,'MDE');assert.equal(o.variants[0].price,3999000);
+});
+test('La introducción comercial decide el destino cuando el título es genérico',()=>{
+ const o=piParse({title:'Circuito especial',text:'Río de Janeiro & São Paulo 6 días 5 noches desde $3.999.000\nNo incluye:\nImpuesto aeroportuario de Lima USD 12'},'ROUTE',[]);
+ assert.equal(o.dest,'RIO');
+ const unrelated=piParse({title:'Plan de playa',text:'Hotel de prueba 4 días 3 noches desde $999.000\nNo incluye:\nImpuesto aeroportuario de Lima USD 12'},'UNKNOWN',[]);
+ assert.equal(unrelated.dest,'');
+});
+test('Destinos se reconocen como palabras completas: clima no es Lima',()=>{
+ assert.equal(piParse({title:'Escapada',text:'Disfruta el clima tropical 4 días 3 noches desde $999.000'},'CLIMA',[]).dest,'');
+ assert.equal(piParse({title:'Lima e Ica',text:'5 días 4 noches desde $999.000'},'LIMA',[]).dest,'LIM');
+});
+test('Perú lee cada modalidad con su precio en líneas separadas y conserva sus tours',()=>{
+ const o=offer(48);assert.equal(o.variants.length,2);
+ assert.deepEqual(o.variants.map(v=>[v.name,v.price]),[['Sin Tours',1899000],['Con Tours y Traslados',3999000]]);
+ assert.equal(o.variants[0].notes,'No incluye tours.');assert.match(o.variants[1].notes,/Machu Picchu/);assert.match(o.variants[1].notes,/Tours incluidos/);
+ assert.equal(o.periods[0].nights,5);assert.equal(o.dest,'LIM');
+});
+test('Una modalidad sin precio no toma el precio de la siguiente opción ni de exclusiones',()=>{
+ const r={title:'Perú',text:'Perú 6 días 5 noches\nOpción 1: Sin Tours\n6 días / 5 noches\nOpción 2: Con Tours y Traslados\n6 días / 5 noches\nDesde $3.999.000\nNo incluye:\nPropinas USD 100',dates:'10/03/2027 al 15/03/2027'};
+ const o=piParse(r,'MISSING',[]);assert.equal(o.variants.length,1);assert.equal(o.variants[0].name,'Con Tours y Traslados');assert.equal(o.variants[0].price,3999000);
+});
+test('Islas Griegas usa USD confirmado y sus tres acomodaciones',()=>{
+ const o=offer(95);assert.deepEqual(o.variants.map(v=>[v.occupancy,v.price,v.currency]),[['CUADRUPLE',549,'USD'],['TRIPLE',669,'USD'],['DOBLE',779,'USD']]);
+ assert.ok(!o.sourceIssues.some(s=>s.includes('Moneda por confirmar')));
+});
+test('Panamá combinado no conserva fechas de noviembre o diciembre retiradas por Producto',()=>{
+ const r=record(45);assert.ok(!/Noviembre|Diciembre/.test(r.dates));const o=offer(45);
+ assert.ok(!o.sourceIssues.some(s=>s.includes('vincular')));
+ for(const p of o.periods)for(const d of [p,...p.extraDates])assert.ok(!/-(11|12)-/.test(d.start));
+});
+
+test('Las inclusiones positivas conservan el destino de TRS y Argentina & Uruguay',()=>{
+ assert.equal(offer(16).dest,'PUJ');assert.equal(offer(27).dest,'BUE');
 });
