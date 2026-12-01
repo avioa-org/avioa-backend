@@ -94,6 +94,7 @@ function productOptions(o, today) {
                 const id = 'popt_' + hash([o.id, p.id, v.id, d]).slice(0, 28);
                 result.push({ id, ...d, noches: Number.isInteger(p.nights) && p.nights > 0 ? p.nights : null, dias: d.fecha_salida ? (Date.parse(d.fecha_regreso) - Date.parse(d.fecha_salida)) / 86400000 + 1 : Number.isInteger(p.nights) ? p.nights + 1 : null,
                     hotel: { id: null, nombre: clean(v.hotel || v.name) || null }, habitacion: clean(v.room) || null, regimen: clean(v.meal) || null,
+                    variante: { nombre: clean(v.name) || null, detalle: clean(v.notes) || null },
                     precio: { valor: Number(v.price), moneda: v.currency || 'COP', unidad: basis, ocupacion_base: base, es_total_parcial: false },
                     capturado_en: null, actualizado_en: typeof o.updatedAt === 'string' ? o.updatedAt : null, vigente_hasta: null,
                     promociones: (o.promos || []).filter(x => (x.variantIds || []).includes(v.id)).map(x => ({ titulo: clean(x.title), detalle: clean(x.notes) || null })),
@@ -173,7 +174,7 @@ function build({ payload, rows, config, revision = 0, sync = null, now = Date.no
             option.hotel = hotelIdentity(option.hotel, g.destino.codigo, g.destino.nombre);
         g.options.sort(compareOption);
     }
-    return { groups, now, revision, sync, snapshot: hash(['commercial-v1-shared-selection', revision, groups.map(g => [g.id, g.options.map(o => [o.id, o.precio, o.actualizado_en, o.referencia_fuente, o.seleccion])])]).slice(0, 32) };
+    return { groups, now, revision, sync, snapshot: hash(['commercial-v1-shared-selection', revision, groups.map(g => [g.id, g.options.map(o => [o.id, o.precio, o.actualizado_en, o.referencia_fuente, o.seleccion, o.variante])])]).slice(0, 32) };
 }
 function compareOption(a, b) { return Number(b.seleccion?.recomendada ?? true) - Number(a.seleccion?.recomendada ?? true) || a.precio.moneda.localeCompare(b.precio.moneda) || a.precio.unidad.localeCompare(b.precio.unidad) || a.precio.valor - b.precio.valor || String(a.fecha_salida || '').localeCompare(String(b.fecha_salida || '')) || a.id.localeCompare(b.id); }
 const allowed = ['q', 'origen', 'destino', 'hotel', 'fecha_desde', 'fecha_hasta', 'adultos', 'tipo', 'fuente', 'regimen', 'precio_max', 'moneda', 'unidad', 'noches', 'limit', 'cursor', 'seleccion', 'opcion'];
@@ -276,7 +277,7 @@ function message(g, options = g.options) {
     const dateLabel = o => o.fecha_salida ? pretty(o.fecha_salida) + ' al ' + pretty(o.fecha_regreso) : o.texto_fecha || '';
     const labelMeal = r => ({ 'alimentacion completa snacks bar': 'Alimentación completa, snacks y bar abierto', 'todo incluido': 'Todo incluido', 'solo habitacion': 'Solo alojamiento (sin alimentación)', 'desayuno': 'Desayuno', 'media pension': 'Media pensión', 'pension completa': 'Pensión completa' })[norm(r)] || String(r || '').replace(/_/g, ' ');
     const unit = p => ({ por_persona: 'por persona', por_pareja: 'por pareja', por_paquete: 'por paquete' })[p.unidad];
-    const rateKey = o => JSON.stringify([o.hotel, o.habitacion, o.regimen, o.precio, o.promociones]);
+    const rateKey = o => JSON.stringify([o.hotel, o.habitacion, o.regimen, o.precio, o.promociones, o.variante]);
     // First collect all hotel/rate choices for a date, then combine dates with identical choices.
     const dateRows = new Map();
     for (const o of list) {
@@ -306,6 +307,10 @@ function message(g, options = g.options) {
             l.push('Más fechas disponibles en el listado de salidas.');
         for (const x of b.rates.slice(0, 30)) {
             l.push('🏨 ' + (x.hotel.nombre || g.titulo) + ' — desde ' + money(x.precio) + ' ' + unit(x.precio));
+            if (x.variante?.nombre && norm(x.variante.nombre) !== norm(x.hotel.nombre))
+                l.push('🔹 Modalidad: ' + x.variante.nombre);
+            if (x.variante?.detalle)
+                l.push('   ↳ ' + x.variante.detalle);
             if (x.habitacion)
                 l.push('🛏️ ' + x.habitacion);
             if (x.regimen)
@@ -347,6 +352,7 @@ function alternativeLine(g) {
     const unit = ({ por_persona: 'por persona', por_pareja: 'por pareja', por_paquete: 'por paquete' })[p.unidad];
     return '• ' + [g.titulo,
         ...(o.hotel.nombre && norm(o.hotel.nombre) !== norm(g.titulo) ? [o.hotel.nombre] : []),
+        ...(o.variante?.nombre && norm(o.variante.nombre) !== norm(o.hotel.nombre) ? [o.variante.nombre] : []),
         ...(g.origen.nombre ? ['Desde ' + g.origen.nombre] : []),
         dates, duration, meal,
         money(p) + ' ' + unit + (p.es_total_parcial ? ' (total parcial)' : ''),
