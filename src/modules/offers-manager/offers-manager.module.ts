@@ -1,4 +1,8 @@
+import { OffersHunterNativeSyncModule } from './catalog/hunter-sync.module';
 import { OffersQueryModule } from '../offers-query/offers-query.module';
+import { HunterCatalogService } from './catalog/hunter-catalog.service';
+import { HunterCatalogController } from './catalog/hunter-catalog.controller';
+import { OffersBackupService } from './exports/offers-backup.service';
 import { Module } from '@nestjs/common';
 import { OffersManagerService } from './offers-manager.service';
 import { OffersManagerController } from './offers-manager.controller';
@@ -8,8 +12,22 @@ import { OffersManagerNativeController } from './offers-manager.native.controlle
 import { OffersManagerNativeService } from './offers-manager.native.service';
 
 @Module({
-  controllers: [OffersManagerController, OffersManagerNativeController],
-  providers: [OffersManagerService, OffersManagerNativeService],
-  imports: [PrismaModule, OffersRuntimeModule, OffersQueryModule],
+  controllers: [
+    OffersManagerController,
+    OffersManagerNativeController,
+    HunterCatalogController,
+  ],
+  providers: [
+    OffersManagerService,
+    OffersManagerNativeService,
+    HunterCatalogService,
+    OffersBackupService,
+  ],
+  imports: [
+    PrismaModule,
+    OffersRuntimeModule,
+    OffersHunterNativeSyncModule,
+    OffersQueryModule,
+  ],
 })
 export class OffersManagerModule {}
