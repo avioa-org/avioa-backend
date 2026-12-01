@@ -9,8 +9,9 @@ import { OffersWorkspaceRepository } from './persistence/offers-workspace.reposi
 import { validateWorkspace, parseWorkspace, diagnostics, type WorkspaceDocument } from './domain/offer-validator';
 import { normalizeState, preserveEditableFields } from './domain/offer-normalizer';
 import { formatOfferMessage } from './domain/offer-message';
-import { piPrepare, piAdopt, piAvailable, piManual, piTitleKey } from './imports/product-parser';
+import { piPrepare, piAdopt, piManual, piTitleKey } from './imports/product-parser';
 import { originalData } from './config/offers-data-files';
+import { clearRoutePreference } from './domain/product-preferences';
 const reviewed = originalData('reviewed-product-structures');
 
 @Injectable()
@@ -99,8 +100,14 @@ export class OffersManagerNativeService {
           updated.push(adopted.id);
         } else created.push(adopted.id);
         after.offers.push(adopted);
+        if (adopted.defaultForDestination && adopted.origin && adopted.dest) {
+          for (const other of after.offers) {
+            if (other.id !== adopted.id && other.origin === adopted.origin && other.dest === adopted.dest) other.defaultForDestination = false;
+          }
+          clearRoutePreference(after.productoDefaults ?? {}, adopted);
+        }
       }
-      after.offers.forEach(piAvailable);
+      // piAdopt confirms only selected imports. Untouched offers retain their publication state.
       validateWorkspace(after);
       this.policy.assertDelta(user, current, after);
       return after;

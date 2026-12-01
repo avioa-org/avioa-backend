@@ -1,3 +1,5 @@
+import { confirmedTravelDuration } from './product-duration-confirmations';
+import { commercialChoices, commercialDateBlocks } from './product-commercial-variants';
 // Port of recovered pure source. Types added at the JSON boundary; no DOM/runtime execution.
 // Original EXT-00302 piNorm
 // Named Product import with history-preserving replacement. No source text is executed or sent to an external service.
@@ -54,6 +56,17 @@ function piDates(text: any): any {
 }
 // Original EXT-00309 PI_ROUTES
 const PI_ROUTES: any = [['san andres', 'ADZ', 'San Andrés'], ['cartagena', 'CTG', 'Cartagena'], ['santa marta', 'SMR', 'Santa Marta'], ['punta cana', 'PUJ', 'Punta Cana'], ['aruba', 'AUA', 'Aruba'], ['cancun', 'CUN', 'Cancún'], ['playa del carmen', 'CUN', 'Playa del Carmen'], ['curazao', 'CUR', 'Curazao'], ['buenos aires', 'BUE', 'Buenos Aires'], ['los cabos', 'SJD', 'Los Cabos'], ['jamaica', 'MBJ', 'Jamaica'], ['ciudad de mexico', 'MEX', 'Ciudad de México'], ['panama', 'PTY', 'Panamá'], ['peru', 'LIM', 'Perú'], ['madrid', 'MAD', 'Madrid'], ['miami', 'MIA', 'Miami'], ['orlando', 'MCO', 'Orlando'], ['amazonas', 'LET', 'Amazonas'], ['guajira', 'RCH', 'La Guajira'], ['rio de janeiro', 'RIO', 'Río de Janeiro'], ['europa', 'EUROPA', 'Europa']];
+PI_ROUTES.unshift(...[
+ ['eje cafetero', 'PEI', 'Eje Cafetero'], ['dreams karibana', 'CTG', 'Cartagena'],
+ ['naio', 'SMR', 'Palomino'], ['palomino', 'SMR', 'Palomino'],
+ ['lima', 'LIM', 'Lima'], ['cuzco', 'CUZ', 'Cuzco'], ['cusco', 'CUZ', 'Cusco'],
+ ['tailandia', 'BKK', 'Tailandia'], ['turquia', 'IST', 'Turquía'],
+ ['new york', 'NYC', 'New York'], ['santiago de chile', 'SCL', 'Santiago de Chile'],
+ ['chile', 'SCL', 'Chile'], ['japon', 'TYO', 'Japón'], ['guatemala', 'GUA', 'Guatemala'],
+ ['bahamas', 'BAHAMAS', 'Bahamas'], ['santo domingo', 'SDQ', 'Santo Domingo'],
+ ['la romana', 'LRM', 'La Romana'], ['islas griegas', 'ISLAS_GRIEGAS', 'Islas Griegas'],
+ ['chicago', 'CHI', 'Chicago'], ['belice', 'BZE', 'Belice'], ['isla margarita', 'PMV', 'Isla Margarita']
+]);
 // Original EXT-00310 piSignature
 function piSignature(o: any): any { return piNorm(o.workbookSourceText || o.sourceText || '').replace(/\s+/g, ' ').trim() + '|' + piNorm(o.sourceDatesText || '').replace(/\s+/g, ' ').trim(); }
 // Original EXT-00311 piParse
@@ -62,6 +75,13 @@ function piParse(record: any, id: any, known: any = []): any {
     const n: any = piNorm(title + '\n' + text), origin: any = record.origin || ({ medellin: 'MDE', bogota: 'BOG', cali: 'CLO', cartagena: 'CTG' }[(n.match(/\b(?:desde|saliendo de)\s+(medellin|bogota|cali|cartagena)\b/) || [])[1]]) || '';
     const route: any = PI_ROUTES.find((r: any) => piNorm(title).includes(r[0])) || PI_ROUTES.find((r: any) => n.includes(r[0]));
     const o: any = { id, title, origin, dest: route?.[1] || '', destName: route?.[2] || '', kind: n.includes('crucero') ? 'CRUCERO' : 'VUELO_HOTEL', status: 'BORRADOR', source: 'PRODUCTO_IMPORTADO', sourceFile: record.file || 'Texto de Producto', sourceRow: record.row || null, workbookSourceText: text, sourceText: text, sourceDatesText: datesText, internalPaymentPlan: record.payment || '', internalAssembly: record.assembly || '', periods: [], variants: [], promos: [], charges: [], conditions: [], includes: [], excludes: [], itinerary: [], description: '', commercialMessage: '', messageMode: 'ESTRUCTURADO', defaultForDestination: false, priceConfirmed: false, availabilityConfirmed: false, publicNote: 'Precios sujetos a cambios por disponibilidad. Confirmar antes de reservar.', updatedAt: (new Date() as any).toISOString(), sourceIssues: [] };
+    o.defaultForDestination = /respuesta principal para este destino/.test(piNorm(title));
+    if (/^ofertas\b/.test(piNorm(title)) && /internacionales|nacionales|varios destinos/i.test(text)) {
+        o.dest = ''; o.destName = 'Varios destinos'; o.generalPromotion = true;
+        o.messageMode = 'ORIGINAL_EXCEL'; o.commercialMessage = text;
+        o.importedCommercialMessage = text;
+        return piFinalize(o);
+    }
     // Reuse reviewed structures only for an exact commercial source match, never by row or hotel alone.
     const reviewed: any = known.find((k: any) => piSignature(k) === piSignature(o));
     if (reviewed) {
@@ -113,6 +133,8 @@ function piParse(record: any, id: any, known: any = []): any {
     const basis: any = /por pareja|por 2 personas|dos personas/.test(n) ? 'POR_PAREJA' : 'POR_PERSONA';
     const meal: any = /todo incluido/.test(n) ? 'TODO_INCLUIDO' : /snacks/.test(n) && /bar abierto/.test(n) ? 'ALIMENTACION_COMPLETA_SNACKS_BAR' : /alimentacion completa/.test(n) ? 'ALIMENTACION_COMPLETA' : /desayuno/.test(n) ? 'DESAYUNO' : 'POR_CONFIRMAR';
     const globalNights: any = Number(n.match(/(\d+)\s*noches?/)?.[1] || 0) || Math.max(0, Number(n.match(/(\d+)\s*dias?/)?.[1] || 0) - 1);
+    const travelDurationConfirmed = confirmedTravelDuration(piSignature(o));
+    if (travelDurationConfirmed) o.durationConfirmation = { lodgingNights: globalNights, travelIncludesFlightNights: true, confirmedAt: '2026-12-01' };
     const ds: any = piDates(datesText || text.slice(Math.max(0, text.search(/(?:fechas disponibles|fechas de viaje|salidas disponibles)/i))));
     let tag: any = '', nights: any = globalNights, current: any = null;
     const groups: any = [];
@@ -123,6 +145,7 @@ function piParse(record: any, id: any, known: any = []): any {
             nights = +nm[1];
             current = null;
         }
+        if (/^20\d{2}$/.test(norm)) { tag = line; current = null; }
         if (piMonths(line).length && !piMoney(line) && !/[0-9]\s*(?:[-–]|al)\s*[0-9]/.test(norm) && line.length < 90) {
             tag = line;
             current = null;
@@ -147,23 +170,39 @@ function piParse(record: any, id: any, known: any = []): any {
         if (amount)
             groups.push({ tag: '', nights: globalNights, variants: [{ name: hotel || title, hotel, price: amount.price, currency: amount.currency, basis, occupancy: 'DOBLE', meal, kind: 'HOTEL', room: '', notes: '', availability: 'POR_CONFIRMAR' }] });
     }
+    const hotelItem: any = o.includes.find((x: any) => /alojamiento en/i.test(x));
+    const hotel: any = hotelItem ? piClean(hotelItem.replace(/^.*?alojamiento\s+en\s+(?:el\s+)?(?:hotel\s+)?/i, '')) : '';
+    const choices = commercialChoices(text, { money: piMoney, hotel, meal, basis, nights: globalNights });
+    if (choices.length) groups.splice(0, groups.length, ...choices);
+    const dateBlocks = commercialDateBlocks(datesText, piDates, piMoney);
+    const tariffBlocks = dateBlocks.filter(b => b.amount);
+    if (tariffBlocks.length && groups.length === 1 && groups[0].variants.length === 1) {
+        const template = groups[0];
+        groups.splice(0, groups.length, ...tariffBlocks.map(b => ({ ...template, tag: '', exactDates: b.dates,
+            variants: template.variants.map((v: any) => ({ ...v, price: b.amount.price, currency: b.amount.currency })) })));
+    } else if (dateBlocks.some(b => b.nights)) {
+        for (const g of groups) {
+            const matching = dateBlocks.filter(b => b.nights === g.nights);
+            if (matching.length) g.exactDates = matching.flatMap(b => b.dates);
+        }
+    }
     const used: any = new Set();
     for (const g of groups) {
         const gm: any = piMonths(g.tag), gy: any = Number(g.tag.match(/\b20\d{2}\b/)?.[0]);
-        const dates: any = ds.filter((d: any) => (groups.length === 1 || gm.includes(d.month)) && (!gy || !d.year || gy === d.year));
-        dates.forEach((d: any) => used.add(ds.indexOf(d)));
+        const dates: any = (g.exactDates || ds).filter((d: any) => (!gm.length || gm.includes(d.month)) && (!gy || !d.year || gy === d.year));
+        dates.forEach((d: any) => { const index = ds.findIndex((item: any) => JSON.stringify([item.start,item.end,item.partialStart,item.partialEnd]) === JSON.stringify([d.start,d.end,d.partialStart,d.partialEnd])); if (index >= 0) used.add(index); });
         const pid: any = id + '-P' + (o.periods.length + 1);
-        const valid: any = dates.filter((d: any) => d.start || d.partialStart);
+        const valid: any = dates.filter((d: any) => d.start || d.partialStart).map((d: any, i: number) => ({ ...d, id: pid + '-D' + (i + 1) }));
         const first: any = valid[0] || { start: '', end: '', partialStart: '', partialEnd: '' };
         for (const d of valid) {
             const a: any = d.start || '2000-' + d.partialStart.slice(3) + '-' + d.partialStart.slice(0, 2), b: any = d.end || ((d.partialEnd.slice(3) < d.partialStart.slice(3)) ? '2001-' : '2000-') + d.partialEnd.slice(3) + '-' + d.partialEnd.slice(0, 2);
             const delta: any = (Date.parse(b) - Date.parse(a)) / 86400000;
-            if (g.nights && delta !== g.nights) {
+            if (g.nights && delta !== g.nights && !travelDurationConfirmed) {
                 d.departureDateIssue = `La fuente indica ${g.nights} noches y estas fechas abarcan ${delta}; revisar.`;
                 o.sourceIssues.push(d.departureDateIssue + ' ' + d.sourceText);
             }
         }
-        o.periods.push({ id: pid, label: (g.nights ? `${g.nights + 1} días / ${g.nights} noches` : 'Duración por confirmar') + (g.tag ? ' · ' + g.tag : ''), nights: g.nights || 0, flexible: !valid.length, recommended: false, ...first, extraDates: valid.slice(1), sourceDates: [] });
+        o.periods.push({ label: (g.nights ? `${g.days || (g.nights === globalNights ? Number(n.match(/(\d+)\s*dias?/)?.[1]) : 0) || g.nights + 1} días / ${g.nights} noches` : 'Duración por confirmar') + (g.tag ? ' · ' + g.tag : ''), nights: g.nights || 0, flexible: !valid.length, recommended: false, ...first, id: pid, extraDates: valid.slice(1), sourceDates: [] });
         for (const v of g.variants) {
             v.id = id + '-V' + (o.variants.length + 1);
             v.periodId = pid;
@@ -189,8 +228,8 @@ function piParse(record: any, id: any, known: any = []): any {
     return piFinalize(o);
 }
 // Original EXT-00312 piFinalize
-function piFinalize(o: any): any { if (!o.origin)
-    o.sourceIssues.push('Origen por confirmar.'); if (!o.dest)
+function piFinalize(o: any): any { if (o.variants.some((v: any) => v.currency === 'POR_CONFIRMAR')) o.sourceIssues.push('Moneda por confirmar: la fuente no especifica la moneda de estas tarifas.'); if (!o.origin)
+    o.sourceIssues.push('Origen por confirmar.'); if (!o.dest && !o.generalPromotion)
     o.sourceIssues.push('Destino por confirmar.'); if (o.periods.some((p: any) => !p.nights))
     o.sourceIssues.push('Duración por confirmar.'); if (o.periods.some((p: any) => [p, ...p.extraDates].some((d: any) => d.partialStart)))
     o.sourceIssues.push('La fuente contiene fechas sin año; no se ha supuesto ninguno.'); if (o.periods.some((p: any) => p.flexible))
@@ -205,10 +244,13 @@ function piPrepare(input: any, current: any, known: any = []): any {
             titles.set(piTitleKey(o), o.id);
     }
     const batch: any = new Set();
+    const replacements = new Set<string>();
     return input.records.map((r: any, index: any) => {
         if (!r || typeof r.text !== 'string' || !r.text.trim() || r.text.length > 100000 || ['title', 'dates', 'payment', 'assembly', 'origin', 'file'].some((k: any) => r[k] != null && (typeof r[k] !== 'string' || r[k].length > 100000)) || r.origin && !['MDE', 'BOG', 'CLO', 'CTG'].includes(r.origin))
             throw Error('Formato de importación inválido en el registro ' + (index + 1));
-        const offer: any = piParse(r, 'IMPORT-' + (index + 1), known), key: any = piTitleKey(offer), replaceId: any = titles.get(key) || null, duplicateId: any = batch.has(key) ? 'LOTE-' + (index + 1) : null;
+        const offer: any = piParse(r, 'IMPORT-' + (index + 1), known), key: any = piTitleKey(offer), replaceId: any = titles.get(key) || (key === 'navidad en san andres' ? current.offers.find((o: any) => piManual(o) && piTitleKey(o) === 'navidad en san andres grand sirenis' && (!offer.origin || offer.origin === o.origin))?.id : null) || null, duplicateId: any = batch.has(key) ? 'LOTE-' + (index + 1) : null;
+        if (replaceId && !duplicateId && replacements.has(replaceId)) throw Error('Varias filas intentan actualizar la misma oferta; revisa los títulos.');
+        if (replaceId && !duplicateId) replacements.add(replaceId);
         batch.add(key);
         return { index, offer, replaceId, duplicateId };
     });
@@ -227,7 +269,7 @@ function piAdopt(incoming: any, existing: any): any {
     const o: any = remap(incoming);
     o.id = newId;
     if (existing) {
-        o.defaultForDestination = !!existing.defaultForDestination;
+        o.defaultForDestination = !!incoming.defaultForDestination || !!existing.defaultForDestination;
         if (existing.workbookKey)
             o.workbookKey = existing.workbookKey;
         for (const k of ['internalPaymentPlan', 'internalAssembly'])
