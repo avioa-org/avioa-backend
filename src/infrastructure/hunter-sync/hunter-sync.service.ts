@@ -1,98 +1,16 @@
-import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
-import { Interval } from '@nestjs/schedule';
+import { Injectable } from '@nestjs/common';
 import { join } from 'node:path';
 import { PrismaService } from 'src/infrastructure/prisma/prisma.service';
+import { HunterSyncService as NativeHunterSyncService } from '../../modules/offers-manager/catalog/hunter-sync.service';
 const core = require(join(__dirname, 'hunter-sync.cjs'));
 const runtime = require(join(__dirname, '..', 'offers-runtime', 'runtime.cjs'));
+
+/** Compatibility rendering only. No timer, bootstrap trigger or independent running state. */
 @Injectable()
-export class HunterSyncService implements OnApplicationBootstrap {
-  private readonly logger = new Logger(HunterSyncService.name);
-  private running = false;
-  private config: any;
-  private configurationError: string | null = null;
-  constructor(private readonly prisma: PrismaService) {
-    try {
-      this.config = core.parseConfig(process.env);
-    } catch {
-      this.config = { enabled: false };
-      this.configurationError =
-        'Configuración del conector incompleta o inválida.';
-    }
-  }
-  onApplicationBootstrap() {
-    if (this.config.enabled) this.trigger(true);
-  }
-  @Interval(15 * 60 * 1000)
-  scheduledSync() {
-    if (this.config.enabled) this.trigger(false);
-  }
-  trigger(full = false) {
-    if (!this.config.enabled)
-      return {
-        accepted: false,
-        disabled: true,
-        error: this.configurationError,
-      };
-    if (this.running) return { accepted: false, running: true };
-    this.running = true;
-    void core
-      .synchronize({
-        prisma: this.prisma,
-        config: this.config,
-        seed: runtime.getHunterSeed(),
-        ids: runtime.hunterHotelIds,
-        full,
-      })
-      .then((result: any) => {
-        if (!result.busy)
-          this.logger.log(
-            'Sincronización del cazador completada: ' +
-              result.totalRates +
-              ' tarifas conservadas.',
-          );
-      })
-      .catch(() =>
-        this.logger.warn(
-          'No se completó la sincronización del cazador; se conservó el catálogo anterior.',
-        ),
-      )
-      .finally(() => {
-        this.running = false;
-      });
-    return { accepted: true, running: true };
-  }
-  async status(
-    client?: Pick<
-      PrismaService,
-      'offersHunterSyncState' | 'offersHunterCapture'
-    >,
-  ): Promise<any> {
-    if (!client)
-      return this.prisma.$transaction((tx) => this.status(tx), {
-        isolationLevel: 'RepeatableRead',
-        timeout: 30000,
-      });
-    const state = await client.offersHunterSyncState.findUnique({
-      where: { id: 1 },
-    });
-    const captures = await client.offersHunterCapture.findMany({
-      select: { captureDate: true, rates: true, updatedAt: true },
-      orderBy: { captureDate: 'desc' },
-    });
-    return {
-      enabled: !!this.config.enabled,
-      running: this.running,
-      configurationError: this.configurationError,
-      lastSuccessAt: state?.lastSuccessAt || null,
-      lastError: state?.lastError || null,
-      totalRates: state?.totalRates || 0,
-      captures: captures.map((c) => ({
-        date: c.captureDate,
-        rates: c.rates,
-        updatedAt: c.updatedAt,
-      })),
-    };
-  }
+export class HunterSyncService {
+  constructor(private readonly prisma: PrismaService, private readonly native: NativeHunterSyncService) {}
+  trigger(full = false) { return this.native.trigger(full); }
+  status(client?: Pick<PrismaService, 'offersHunterSyncState' | 'offersHunterCapture'>) { return this.native.status(client); }
   async html(html: string) {
     return this.prisma.$transaction(
       async (client) => {

@@ -18,6 +18,8 @@
     "start:prod": "cross-env NODE_ENV=production node dist/main",
     "lint": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
     "test": "jest",
+    "test:offers": "cross-env NODE_ENV=test SKIP_ENV_VALIDATION=true CAZADOR_SYNC_ENABLED=false jest --config test/offers-manager/jest.config.cjs --runInBand",
+    "test:offers:integration": "node scripts/check-offers-test-db.cjs && npm run test:offers",
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
