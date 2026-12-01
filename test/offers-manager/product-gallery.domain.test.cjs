@@ -38,7 +38,7 @@ test('G-03 exact internal fields only in individual authenticated detail project
   assert.equal(page.items[0].hasPaymentPlan,true);assert.equal(page.items[0].hasAssembly,true);
   assert(!JSON.stringify(page).includes('COSTOS INTERNOS'));assert(!JSON.stringify(page).includes('$400.000'));
   for(const r of [page,d]) assert(!/PRIVATE_NOTES|PRIVATE_SOURCE/.test(JSON.stringify(r)));
-  assert.deepEqual(Object.keys(d).sort(),['id','code','title','description','revision','message','paymentPlan','assembly','selectedOption','options','totalOptions','optionsPage','optionsPageCount'].sort());
+  assert.deepEqual(Object.keys(d).sort(),['id','code','title','description','revision','dates','message','paymentPlan','assembly','selectedOption','options','totalOptions','optionsPage','optionsPageCount'].sort());
 });
 test('G-04 pagination is bounded, stable, clamps after removal and does not serialize all offers',()=>{
   const s=snapshot(Array.from({length:31},(_,i)=>offer('ID-'+String(i).padStart(2,'0'),{title:'Oferta '+String(i).padStart(2,'0')})));
@@ -96,4 +96,20 @@ test('G-11 existing production-like reviewed offers build without schema changes
   const promoted=source.map(x=>({...x,status:'PUBLICADA_DEMO',priceConfirmed:true,availabilityConfirmed:true}));
   const s=snapshot(promoted);const result=listAt(s);assert(result.total>0);assert(result.items.length<=12);assert(Buffer.byteLength(JSON.stringify(result))<100000);
   for(const x of result.items){const d=read(s,x.id,{},now);assert(typeof d.message==='string'&&d.message.length>0);assert(!('sourceCells' in d));assert(!('notes' in d));}
+});
+
+test('G-R01 geographic filter applies before pagination; code takes precedence; no unknown category accepted',()=>{
+ const national=Array.from({length:15},(_,i)=>offer('N'+i,{dest:'ADZ',destName:'San Andrés'}));
+ const other=[offer('P',{dest:'PUJ',destName:'Punta Cana'}),offer('CAR',{dest:'CUN',destName:'Cancún'}),offer('PAN',{dest:'BLB',destName:'Panamá Playa'}),offer('SA',{dest:'EZE',destName:'Buenos Aires'}),offer('USA',{dest:'MCO',destName:'Orlando'}),offer('EU',{dest:'MAD',destName:'Madrid'}),offer('O',{dest:'MEX',destName:'Ciudad de México'})];
+ const s=snapshot([...other,...national]);const p=listAt(s,{categoria:'Nacionales'});assert.equal(p.total,15);assert.equal(p.items.length,12);assert.equal(listAt(s,{categoria:'Nacionales',page:'2'}).items.length,3);
+ for(const [category,code] of [['Punta Cana','P'],['Caribe','CAR'],['Panamá','PAN'],['Suramérica','SA'],['Estados Unidos','USA'],['Europa','EU'],['Otros','O']])assert.equal(listAt(s,{categoria:category}).items[0].code,code);
+ assert.throws(()=>listAt(s,{categoria:'arbitraria'}),e=>status(e,400));
+});
+test('G-R02 search covers actual dates, includes, original commercial source, price and combined origin',()=>{
+ const a=offer('A',{origin:'CLO',includes:['Equipaje de mano'],sourceText:'Vuelos LATAM',internalAssembly:'PRIVATE_ASSEMBLY_TEST'});a.periods[0].start='2027-09-01';a.periods[0].end='2027-09-04';
+ const s=snapshot([a,offer('B')]);assert.equal(listAt(s,{search:'septiembre equipaje LATAM',origen:'Cali'}).items[0].code,'A');assert.equal(listAt(s,{search:'1000000',origen:'CLO'}).total,1);assert.equal(listAt(s,{search:'PRIVATE_ASSEMBLY_TEST'}).total,0);assert(listAt(s).facets.origins.includes('Cali'));
+});
+test('G-R03 dates are unique, complete across pages, and retain cross-month dates; older and relevance orders work',()=>{
+ const a=offer('A',{updatedAt:'2026-11-25T12:00:00Z'}),b=offer('B',{updatedAt:'2026-11-26T12:00:00Z',defaultForDestination:true});a.periods[0].extraDates=[{start:'2027-03-30',end:'2027-04-02'}];a.variants=Array.from({length:60},(_,i)=>({...a.variants[0],id:'v'+i}));
+ const s=snapshot([a,b]);assert.equal(listAt(s,{orden:'actualizacion_asc'}).items[0].code,'A');assert.equal(listAt(s,{orden:'relevancia'}).items[0].code,'B');assert.equal(listAt(s,{orden:'relevancia'}).items[0].highlighted,true);const d=readAt(s,a);assert.equal(d.dates.length,2);assert.equal(d.dates[1].returnDate,'2027-04-02');assert.deepEqual(d.dates,readAt(s,a,{page:'2'}).dates);assert.equal(d.options.length,50);
 });
