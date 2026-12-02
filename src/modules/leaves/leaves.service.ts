@@ -451,7 +451,7 @@ export class LeavesService {
         userId: leaderId,
         title: notificationData.title,
         message: notificationData.message,
-        type: notificationData.type as NotificationType,
+        type: notificationData.type,
       },
     });
 
