@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from 'src/infrastructure/prisma/prisma.service';
 import { Periodo, recortarAlPeriodo } from './utils/periodo.util';
 import { type NovedadConsolidada } from './types/novedad.type';
@@ -12,6 +12,7 @@ import {
   SolicitudResumen,
 } from './types/solicitud-resumen.type';
 import { Prisma } from 'generated/prisma/browser';
+import { LiquidarHorasExtraDto } from './dto/liquidar-horas-extra.dto';
 
 export interface FiltrosNomina {
   desde: string; // YYYY-MM-DD
@@ -195,6 +196,103 @@ export class NominaService {
     };
   }
 
+  async liquidarHorasExtra(dto: LiquidarHorasExtraDto) {
+    if (dto.desde > dto.hasta) {
+      throw new BadRequestException(
+        'La fecha inicial no puede ser posterior a la fecha final.',
+      );
+    }
+
+    const ids = [...new Set(dto.ids)];
+
+    const periodoLiquidado = `${dto.desde}_${dto.hasta}`;
+
+    const fechaLiquidacion = new Date();
+
+    return this.prisma.$transaction(async (tx) => {
+      const registros = await tx.overtimeRequest.findMany({
+        where: {
+          overtimeRequestId: { in: ids },
+          status: OvertimeStatus.APPROVED,
+          liquidado: false,
+        },
+        select: {
+          overtimeRequestId: true,
+        },
+      });
+
+      if (registros.length !== ids.length) {
+        throw new BadRequestException(
+          'Uno o más registros no existen, ya fueron liquidados o no están aprobados.',
+        );
+      }
+
+      const resultado = await tx.overtimeRequest.updateMany({
+        where: {
+          overtimeRequestId: { in: ids },
+          status: OvertimeStatus.APPROVED,
+          liquidado: false,
+        },
+        data: {
+          liquidado: true,
+          fechaLiquidacion,
+          periodoLiquidado,
+        },
+      });
+
+      if (resultado.count !== ids.length) {
+        throw new BadRequestException(
+          'No fue posible liquidar todos los registros seleccionados.',
+        );
+      }
+
+      return {
+        success: true,
+        cantidad: resultado.count,
+        periodoLiquidado,
+        fechaLiquidacion,
+      };
+    });
+  }
+
+  public async obtenerHorasExtraParaLiquidacion(desde: string, hasta: string) {
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(desde) ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(hasta) ||
+      desde > hasta
+    ) {
+      throw new BadRequestException('El periodo de nómina no es válido.');
+    }
+
+    const periodoLiquidado = `${desde}_${hasta}`;
+
+    return this.prisma.overtimeRequest.findMany({
+      where: {
+        status: OvertimeStatus.APPROVED,
+        OR: [
+          {
+            liquidado: false,
+          },
+          {
+            liquidado: true,
+            periodoLiquidado,
+          },
+        ],
+      },
+      orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
+      include: {
+        user: {
+          select: USER_SELECT,
+        },
+        leader: {
+          select: {
+            name: true,
+          },
+        },
+      },
+    });
+  }
+
   private async obtenerLeaves(
     periodo: Periodo,
     filtros: FiltrosNomina,
@@ -328,7 +426,9 @@ export class NominaService {
     const registros = await this.prisma.overtimeRequest.findMany({
       where: {
         status: OvertimeStatus.APPROVED,
-        date: { gte: periodo.desde, lte: periodo.hasta },
+        liquidado: true,
+        periodoLiquidado: `${filtros.desde}_${filtros.hasta}`,
+        // date: { gte: periodo.desde, lte: periodo.hasta },
         ...(filtros.userId && { userId: filtros.userId }),
         ...(filtros.leaderId && { leaderId: filtros.leaderId }),
         user: {

@@ -1,4 +1,12 @@
-import { Controller, Get, Query, Res, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Patch,
+  Query,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
 import { NominaService } from './nomina.service';
 import { FiltrosNominaDto } from './dto/filtros-nomina.dto';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
@@ -10,6 +18,7 @@ import { CurrentUser } from 'src/common/decorator/current-user.decorator';
 import { NominaExportService } from './nomina-export.service';
 import { type Response } from 'express';
 import { FiltrosSolicitudesDto } from './dto/fiiltro-solicitudes.dto';
+import { LiquidarHorasExtraDto } from './dto/liquidar-horas-extra.dto';
 
 @Controller('nomina')
 @UseGuards(JwtAuthGuard, ModulePermissionGuard)
@@ -69,5 +78,20 @@ export class NominaController {
 
     await workbook.xlsx.write(res);
     res.end();
+  }
+
+  @Get('horas-extra/liquidacion')
+  @RequireModule(Modules.NOMINA)
+  obtenerHorasExtraParaLiquidacion(@Query() filtros: FiltrosNominaDto) {
+    return this.nominaService.obtenerHorasExtraParaLiquidacion(
+      filtros.desde,
+      filtros.hasta,
+    );
+  }
+
+  @Patch('horas-extra/liquidar')
+  @RequireModule(Modules.NOMINA)
+  liquidarHorasExtra(@Body() dto: LiquidarHorasExtraDto) {
+    return this.nominaService.liquidarHorasExtra(dto);
   }
 }
