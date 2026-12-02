@@ -897,7 +897,7 @@
     "/ofertas/{id}/mensaje": {
       "get": {
         "operationId": "obtener_mensaje",
-        "description": "Mensaje de la oferta y opciones filtradas, sin alternativas de otros grupos. Producto: agrupa fechas con iguales hoteles y tarifas (máximo 20 bloques, 30 fechas y 30 tarifas por bloque). Cazador: hasta 4 salidas del mismo régimen y duración. Usa /fechas para todas las opciones.",
+        "description": "Mensaje de la oferta y opciones filtradas, sin alternativas de otros grupos. Producto: agrupa fechas con iguales hoteles y tarifas (máximo 20 bloques, 30 fechas y 30 tarifas por bloque). Cazador: hasta 4 salidas del mismo régimen y duración. Usa /fechas para todas las opciones. Las opciones de Producto conservan su modalidad y notas comerciales, sin mezclar inclusiones entre variantes.",
         "parameters": [
           {
             "name": "id",
@@ -3028,6 +3028,10 @@
               }
             ],
             "description": "Diferencia de importes frente a la recomendada del mismo grupo comparable. No atribuye la diferencia exclusivamente a la habitación; informa si las políticas de cancelación son iguales."
+          },
+          "variante": {
+            "$ref": "#/components/schemas/VarianteProducto",
+            "description": "Información opcional de Producto. Conserva name y notes de la variante comercial (por ejemplo Sin tours / Con tours). Ausente en las opciones del cazador."
           }
         },
         "required": [
@@ -3506,6 +3510,29 @@
           "estado"
         ],
         "additionalProperties": false
+      },
+      "VarianteProducto": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Modalidad y notas comerciales de una variante de Producto, vinculadas únicamente a esta opción. No reemplazan la identidad del hotel ni se trasladan a otras opciones.",
+        "properties": {
+          "nombre": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "detalle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "nombre",
+          "detalle"
+        ]
       }
     }
   }

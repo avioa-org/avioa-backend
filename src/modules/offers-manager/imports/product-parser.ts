@@ -1,3 +1,8 @@
+import { confirmedTravelDuration } from './product-duration-confirmations';
+import {
+  commercialChoices,
+  commercialDateBlocks,
+} from './product-commercial-variants';
 // Port of recovered pure source. Types added at the JSON boundary; no DOM/runtime execution.
 // Original EXT-00302 piNorm
 // Named Product import with history-preserving replacement. No source text is executed or sent to an external service.
@@ -219,6 +224,35 @@ const PI_ROUTES: any = [
   ['rio de janeiro', 'RIO', 'Río de Janeiro'],
   ['europa', 'EUROPA', 'Europa'],
 ];
+// Prefer the earliest destination mention, using the longest phrase at that position.
+// This avoids selecting transit cities and fees later in the source text.
+const PI_ADDITIONAL_ROUTES: any = [
+  ['rio + sao paulo', 'RIO', 'Río de Janeiro'],
+  ['rio & sao paulo', 'RIO', 'Río de Janeiro'],
+  ['rio e sao paulo', 'RIO', 'Río de Janeiro'],
+  ['eje cafetero', 'PEI', 'Eje Cafetero'],
+  ['dreams karibana', 'CTG', 'Cartagena'],
+  ['naio', 'SMR', 'Palomino'],
+  ['palomino', 'SMR', 'Palomino'],
+  ['lima', 'LIM', 'Lima'],
+  ['cuzco', 'CUZ', 'Cuzco'],
+  ['cusco', 'CUZ', 'Cusco'],
+  ['tailandia', 'BKK', 'Tailandia'],
+  ['turquia', 'IST', 'Turquía'],
+  ['new york', 'NYC', 'New York'],
+  ['santiago de chile', 'SCL', 'Santiago de Chile'],
+  ['chile', 'SCL', 'Chile'],
+  ['japon', 'TYO', 'Japón'],
+  ['guatemala', 'GUA', 'Guatemala'],
+  ['bahamas', 'BAHAMAS', 'Bahamas'],
+  ['santo domingo', 'SDQ', 'Santo Domingo'],
+  ['la romana', 'LRM', 'La Romana'],
+  ['islas griegas', 'ISLAS_GRIEGAS', 'Islas Griegas'],
+  ['chicago', 'CHI', 'Chicago'],
+  ['belice', 'BZE', 'Belice'],
+  ['isla margarita', 'PMV', 'Isla Margarita'],
+];
+PI_ROUTES.unshift(...PI_ADDITIONAL_ROUTES);
 // Original EXT-00310 piSignature
 function piSignature(o: any): any {
   return (
@@ -249,9 +283,27 @@ function piParse(record: any, id: any, known: any = []): any {
         ) || [])[1]
       ] ||
       '';
+  const routeIn = (value: string): any => {
+    const normalized = piNorm(value)
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+    const matches = PI_ROUTES.map((r: any) => {
+      const phrase = piNorm(r[0])
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim();
+      const index = (' ' + normalized + ' ').indexOf(' ' + phrase + ' ');
+      return { route: r, index, length: phrase.length };
+    })
+      .filter((m: any) => m.index >= 0)
+      .sort((a: any, b: any) => a.index - b.index || b.length - a.length);
+    return matches[0]?.route;
+  };
+  const introduction = text.split(
+    /(?:no incluy|el (?:plan|paquete) incluye|^incluye\s*:)/im,
+  )[0];
+  const commercial = text.split(/no incluy/im)[0];
   const route: any =
-    PI_ROUTES.find((r: any) => piNorm(title).includes(r[0])) ||
-    PI_ROUTES.find((r: any) => n.includes(r[0]));
+    routeIn(title) || routeIn(introduction) || routeIn(commercial);
   const o: any = {
     id,
     title,
@@ -287,6 +339,21 @@ function piParse(record: any, id: any, known: any = []): any {
     updatedAt: (new Date() as any).toISOString(),
     sourceIssues: [],
   };
+  o.defaultForDestination = /respuesta principal para este destino/.test(
+    piNorm(title),
+  );
+  if (
+    /^ofertas\b/.test(piNorm(title)) &&
+    /internacionales|nacionales|varios destinos/i.test(text)
+  ) {
+    o.dest = '';
+    o.destName = 'Varios destinos';
+    o.generalPromotion = true;
+    o.messageMode = 'ORIGINAL_EXCEL';
+    o.commercialMessage = text;
+    o.importedCommercialMessage = text;
+    return piFinalize(o);
+  }
   // Reuse reviewed structures only for an exact commercial source match, never by row or hotel alone.
   const reviewed: any = known.find(
     (k: any) => piSignature(k) === piSignature(o),
@@ -381,6 +448,13 @@ function piParse(record: any, id: any, known: any = []): any {
   const globalNights: any =
     Number(n.match(/(\d+)\s*noches?/)?.[1] || 0) ||
     Math.max(0, Number(n.match(/(\d+)\s*dias?/)?.[1] || 0) - 1);
+  const travelDurationConfirmed = confirmedTravelDuration(piSignature(o));
+  if (travelDurationConfirmed)
+    o.durationConfirmation = {
+      lodgingNights: globalNights,
+      travelIncludesFlightNights: true,
+      confirmedAt: '2026-12-01',
+    };
   const ds: any = piDates(
     datesText ||
       text.slice(
@@ -476,16 +550,72 @@ function piParse(record: any, id: any, known: any = []): any {
         ],
       });
   }
+  const hotelItem = o.includes.find((x: any) => /alojamiento en/i.test(x));
+  const hotel = hotelItem
+    ? piClean(
+        hotelItem.replace(
+          /^.*?alojamiento\s+en\s+(?:el\s+)?(?:hotel\s+)?/i,
+          '',
+        ),
+      )
+    : '';
+  const choices = commercialChoices(text, {
+    money: piMoney,
+    hotel,
+    meal,
+    basis,
+    nights: globalNights,
+  });
+  if (choices.length) groups.splice(0, groups.length, ...choices);
+  const dateBlocks = commercialDateBlocks(datesText, piDates, piMoney);
+  const tariffBlocks = dateBlocks.filter((b: any) => b.amount);
+  if (
+    tariffBlocks.length &&
+    groups.length === 1 &&
+    groups[0].variants.length === 1
+  ) {
+    const template = groups[0];
+    groups.splice(
+      0,
+      groups.length,
+      ...tariffBlocks.map((b: any) => ({
+        ...template,
+        tag: '',
+        exactDates: b.dates,
+        variants: template.variants.map((v: any) => ({
+          ...v,
+          price: b.amount.price,
+          currency: b.amount.currency,
+        })),
+      })),
+    );
+  } else if (dateBlocks.some((b: any) => b.nights)) {
+    for (const g of groups) {
+      const matching = dateBlocks.filter((b: any) => b.nights === g.nights);
+      if (matching.length) g.exactDates = matching.flatMap((b: any) => b.dates);
+    }
+  }
   const used: any = new Set();
   for (const g of groups) {
     const gm: any = piMonths(g.tag),
       gy: any = Number(g.tag.match(/\b20\d{2}\b/)?.[0]);
-    const dates: any = ds.filter(
+    const dates: any = (g.exactDates || ds).filter(
       (d: any) =>
-        (groups.length === 1 || gm.includes(d.month)) &&
+        (!gm.length || gm.includes(d.month)) &&
         (!gy || !d.year || gy === d.year),
     );
-    dates.forEach((d: any) => used.add(ds.indexOf(d)));
+    dates.forEach((d: any) => {
+      const index = ds.findIndex(
+        (item: any) =>
+          JSON.stringify([
+            item.start,
+            item.end,
+            item.partialStart,
+            item.partialEnd,
+          ]) === JSON.stringify([d.start, d.end, d.partialStart, d.partialEnd]),
+      );
+      if (index >= 0) used.add(index);
+    });
     const pid: any = id + '-P' + (o.periods.length + 1);
     const valid: any = dates.filter((d: any) => d.start || d.partialStart);
     const first: any = valid[0] || {
@@ -507,7 +637,7 @@ function piParse(record: any, id: any, known: any = []): any {
             '-' +
             d.partialEnd.slice(0, 2);
       const delta: any = (Date.parse(b) - Date.parse(a)) / 86400000;
-      if (g.nights && delta !== g.nights) {
+      if (g.nights && delta !== g.nights && !travelDurationConfirmed) {
         d.departureDateIssue = `La fuente indica ${g.nights} noches y estas fechas abarcan ${delta}; revisar.`;
         o.sourceIssues.push(d.departureDateIssue + ' ' + d.sourceText);
       }
@@ -664,7 +794,8 @@ function piAdopt(incoming: any, existing: any): any {
   const o: any = remap(incoming);
   o.id = newId;
   if (existing) {
-    o.defaultForDestination = !!existing.defaultForDestination;
+    o.defaultForDestination =
+      !!incoming.defaultForDestination || !!existing.defaultForDestination;
     if (existing.workbookKey) o.workbookKey = existing.workbookKey;
     for (const k of ['internalPaymentPlan', 'internalAssembly'])
       if (!o[k]) o[k] = existing[k] || '';
