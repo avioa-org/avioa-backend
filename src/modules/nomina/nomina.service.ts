@@ -200,8 +200,7 @@ export class NominaService {
     filtros: FiltrosNomina,
   ): Promise<NovedadConsolidada[]> {
     const tiposLeave = filtros.tipos?.filter((t) => t !== 'HORAS_EXTRA') as
-      | LeaveType[]
-      | undefined;
+      LeaveType[] | undefined;
 
     if (filtros.tipos?.length && !tiposLeave?.length) return [];
 
