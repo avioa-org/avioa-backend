@@ -266,6 +266,10 @@ export class NominaService {
 
     const periodoLiquidado = `${desde}_${hasta}`;
 
+    this.logger.log(
+      `Obteniendo horas extra para liquidación del periodo ${periodoLiquidado}`,
+    );
+
     return this.prisma.overtimeRequest.findMany({
       where: {
         status: OvertimeStatus.APPROVED,
