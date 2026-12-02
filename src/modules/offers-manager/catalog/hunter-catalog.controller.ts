@@ -1,30 +1,73 @@
-import { CatalogSelectionDto, DerivedOfferDto } from '../dto/catalog-selection.dto';
-import { Body, Controller, Get, Post, Query, UseGuards, HttpCode, Header } from '@nestjs/common';
-import { CurrentUser, type ICurrentUser } from 'src/common/decorator/current-user.decorator';
+import {
+  CatalogSelectionDto,
+  DerivedOfferDto,
+} from '../dto/catalog-selection.dto';
+import {
+  Body,
+  Controller,
+  Get,
+  Post,
+  Query,
+  UseGuards,
+  HttpCode,
+  Header,
+} from '@nestjs/common';
+import {
+  CurrentUser,
+  type ICurrentUser,
+} from 'src/common/decorator/current-user.decorator';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
-import { HunterCatalogService, type CatalogFilters } from './hunter-catalog.service';
+import {
+  HunterCatalogService,
+  type CatalogFilters,
+} from './hunter-catalog.service';
 import { HunterSyncService } from './hunter-sync.service';
 import { OffersManagerNativeService } from '../offers-manager.native.service';
 @Controller('offers-manager')
 @UseGuards(JwtAuthGuard)
 export class HunterCatalogController {
-  constructor(private readonly catalog: HunterCatalogService, private readonly sync: HunterSyncService, private readonly offers: OffersManagerNativeService) {}
+  constructor(
+    private readonly catalog: HunterCatalogService,
+    private readonly sync: HunterSyncService,
+    private readonly offers: OffersManagerNativeService,
+  ) {}
   @Get('native/catalog')
   @Header('Cache-Control', 'no-store')
-  snapshot(@CurrentUser() user: ICurrentUser, @Query() filters: CatalogFilters) { return this.catalog.snapshot(user, filters); }
+  snapshot(
+    @CurrentUser() user: ICurrentUser,
+    @Query() filters: CatalogFilters,
+  ) {
+    return this.catalog.snapshot(user, filters);
+  }
   @Post('native/catalog/message')
   @Header('Cache-Control', 'no-store')
   @HttpCode(200)
-  message(@CurrentUser() user: ICurrentUser, @Body() input: CatalogSelectionDto) { return this.catalog.message(user, input); }
+  message(
+    @CurrentUser() user: ICurrentUser,
+    @Body() input: CatalogSelectionDto,
+  ) {
+    return this.catalog.message(user, input);
+  }
   @Post('native/catalog/derived-offer')
   @Header('Cache-Control', 'no-store')
   @HttpCode(200)
-  derived(@CurrentUser() user: ICurrentUser, @Body() input: DerivedOfferDto) { return this.catalog.derivedOffer(user, input); }
+  derived(@CurrentUser() user: ICurrentUser, @Body() input: DerivedOfferDto) {
+    return this.catalog.derivedOffer(user, input);
+  }
   @Get('hunter/status')
   @Header('Cache-Control', 'no-store')
-  status(@CurrentUser() user: ICurrentUser) { this.offers.policy.assertRead(user); return this.sync.status(); }
+  status(@CurrentUser() user: ICurrentUser) {
+    this.offers.policy.assertRead(user);
+    return this.sync.status();
+  }
   @Post('hunter/sync')
   @Header('Cache-Control', 'no-store')
   @HttpCode(202)
-  trigger(@CurrentUser() user: ICurrentUser, @Body() body: Record<string, unknown> = {}) { this.offers.policy.assertAction(user, 'update'); return this.sync.trigger(body?.full === true); }
+  trigger(
+    @CurrentUser() user: ICurrentUser,
+    @Body() body: Record<string, unknown> = {},
+  ) {
+    this.offers.policy.assertAction(user, 'update');
+    return this.sync.trigger(body?.full === true);
+  }
 }

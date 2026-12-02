@@ -46,11 +46,7 @@
       "Impuestos anunciados",
       "Tarifa administrativa"
     ],
-    "excludes": [
-      "Tours",
-      "Traslados",
-      "Entrada a la isla"
-    ],
+    "excludes": ["Tours", "Traslados", "Entrada a la isla"],
     "conditions": [
       {
         "type": "OCUPACION",
@@ -77,9 +73,7 @@
       {
         "id": "sir-pro1",
         "title": "Alojamiento gratis para 1 niño hasta los 11 años",
-        "variantIds": [
-          "sir-v1"
-        ],
+        "variantIds": ["sir-v1"],
         "kind": "ALOJAMIENTO_GRATIS",
         "maxChildren": 1,
         "maxAge": 11,
@@ -399,9 +393,7 @@
       "Impuestos anunciados",
       "Tarifa administrativa"
     ],
-    "excludes": [
-      "Tours"
-    ],
+    "excludes": ["Tours"],
     "conditions": [
       {
         "type": "EQUIPAJE",
@@ -421,11 +413,7 @@
       {
         "id": "pun-pro1",
         "title": "Hard Rock: alojamiento gratis para hasta 2 niños de hasta 12 años",
-        "variantIds": [
-          "pun-3-h5",
-          "pun-4-h5",
-          "pun-5-h5"
-        ],
+        "variantIds": ["pun-3-h5", "pun-4-h5", "pun-5-h5"],
         "kind": "ALOJAMIENTO_GRATIS",
         "maxChildren": 2,
         "maxAge": 12,
@@ -638,9 +626,7 @@
       "Asistencia médica",
       "Impuestos hoteleros"
     ],
-    "excludes": [
-      "Gastos no especificados"
-    ],
+    "excludes": ["Gastos no especificados"],
     "conditions": [
       {
         "type": "ENTRADAS",
@@ -803,11 +789,7 @@
     "conditions": [],
     "charges": [],
     "promos": [],
-    "itinerary": [
-      "Buenos Aires",
-      "Bariloche",
-      "Iguazú"
-    ],
+    "itinerary": ["Buenos Aires", "Bariloche", "Iguazú"],
     "description": "",
     "commercialMessage": "",
     "sourceText": "Triángulo Argentino 9 días ☀️ 8 noches 🌙 desde $5'999.000\n\nFecha de viaje: Del 20 al 28 de mayo 2027\n\n🌎 Visita: Buenos Aires - Bariloche e Iguazú\n\nEl plan incluye:\n✈️ Tiquetes ida y regreso desde Bogotá y vuelos internos 🏨 Alojamiento 🥞 Desayunos 🚐 Traslados \nTours:\n🌆 City tour por Buenos Aires\n🏔️ Circuito Chico + Cerro Campanario\n🏞️ Cataratas Argentinas\n\nNo incluye:\nTasa Ecoturística en Iguazú y Buenos Aires • Entradas a los parques • Ningún gasto no especificado \n\n*Valor por persona en acomodación doble. Sujetos a cambios por disponibilidad.",

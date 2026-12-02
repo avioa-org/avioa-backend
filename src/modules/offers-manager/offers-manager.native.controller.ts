@@ -55,14 +55,20 @@ export class OffersManagerNativeController {
 
   @Get('history-page')
   @Header('Cache-Control', 'no-store')
-  historyPage(@CurrentUser() user: ICurrentUser, @Query() query: HistoryPageDto) {
+  historyPage(
+    @CurrentUser() user: ICurrentUser,
+    @Query() query: HistoryPageDto,
+  ) {
     return this.nativeService.getHistoryPage(user, query.offset);
   }
 
   @Post('offers/diagnostics')
   @Header('Cache-Control', 'no-store')
   @HttpCode(200)
-  diagnostics(@CurrentUser() user: ICurrentUser, @Body() input: OfferDiagnosticsDto) {
+  diagnostics(
+    @CurrentUser() user: ICurrentUser,
+    @Body() input: OfferDiagnosticsDto,
+  ) {
     return this.nativeService.diagnose(user, input);
   }
 
