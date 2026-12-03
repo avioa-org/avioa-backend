@@ -384,6 +384,11 @@ model User {
 
   // Relaciones
 
+
+  medellinAppointmentsAdvisor   MedellinAppointment[]         @relation("MedellinAdvisor")
+  medellinAppointmentsUpdated   MedellinAppointment[]         @relation("MedellinUpdatedBy")
+ 
+
   equipmentLoans               EquipmentLoan[] @relation("EmployeeEquipmentLoans")
   approvedEquipmentLoans       EquipmentLoan[] @relation("ApproverEquipmentLoans")
   returnedEquipmentLoans       EquipmentLoan[] @relation("ReturnerEquipmentLoans")
@@ -2067,4 +2072,47 @@ model ScheduledBirthdayMessage {
   @@unique([userId, year])
   @@index([year])
   @@map("scheduled_birthday_messages")
+}
+
+
+// CITAS MEDELLÍN
+
+
+model MedellinAppointment {
+  id            String   @id @default(uuid())
+  date          String   @db.VarChar(10)   // "YYYY-MM-DD"
+  time          String   @db.VarChar(5)    // "HH:00"
+  advisorId     String   @map("advisor_id")
+  advisorName   String   @map("advisor_name")
+  office        String
+  client        String
+  phone         String   @default("")
+  reason        String
+  people        Int      @default(1)
+  notes         String   @default("")
+  modality      String   @default("Presencial")
+  quotation     String   @default("")
+  status        String   @default("Confirmada")
+  receptionNote String   @default("") @map("reception_note")
+  meetUrl       String?  @map("meet_url")
+  revision      Int      @default(1)
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+  updatedById   String   @map("updated_by_id")
+
+  advisor   User @relation("MedellinAdvisor", fields: [advisorId], references: [userId])
+  updatedBy User @relation("MedellinUpdatedBy", fields: [updatedById], references: [userId])
+
+  @@index([advisorId, date])
+  @@index([date, status])
+  @@map("medellin_appointments")
+}
+
+model MedellinAppointmentSettings {
+  id          Int      @id @default(1)
+  hours       Json     
+  closedDates String[] @default([]) @map("closed_dates")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("medellin_appointment_settings")
 }
