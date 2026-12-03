@@ -41,6 +41,7 @@ import { FlightBlockingsModule } from './modules/flight-blockings/flight-blockin
 import { OffersManagerModule } from './modules/offers-manager/offers-manager.module';
 import { CommercialRatesModule } from './modules/commercial/rates/commercial-rates.module';
 import { OffersRuntimeModule } from './infrastructure/offers-runtime/offers-runtime.module';
+import { MedellinAppointmentsModule } from './modules/medellin-appointments/medellin-appointments.module';
 
 @Module({
   imports: [
@@ -92,6 +93,7 @@ import { OffersRuntimeModule } from './infrastructure/offers-runtime/offers-runt
     CommercialRatesModule,
     OffersManagerModule,
     OffersRuntimeModule,
+    MedellinAppointmentsModule,
   ],
   controllers: [],
   providers: [
