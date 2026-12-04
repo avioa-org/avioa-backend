@@ -26,11 +26,13 @@ export class OffersWorkspaceRepository {
     expectedRevision: number,
     update: (
       old: WorkspaceDocument,
+      base?: WorkspaceDocument,
     ) => WorkspaceDocument | Promise<WorkspaceDocument>,
     action = 'native-save',
     note?:
       | string
       | ((before: WorkspaceDocument, after: WorkspaceDocument) => string),
+    allowHistoricalBase = false,
   ) {
     return this.prisma.$transaction(
       async (tx) => {
@@ -43,17 +45,26 @@ export class OffersWorkspaceRepository {
           throw new NotFoundException(
             'No existe un estado importado de Ofertas.',
           );
-        if (row.revision !== expectedRevision)
-          throw new ConflictException(
-            'El estado cambió desde la última lectura. Recarga antes de guardar.',
-          );
+        let base: WorkspaceDocument | undefined;
+        if (row.revision !== expectedRevision) {
+          if (!allowHistoricalBase || expectedRevision >= row.revision)
+            throw new ConflictException(
+              'El estado cambió desde la última lectura. Recarga antes de guardar.',
+            );
+          const history = await tx.offersAuditHistory.findUnique({ where: { revision: expectedRevision } });
+          if (!history)
+            throw new ConflictException(
+              'La versión de origen ya no está disponible. Conserva tu borrador y recarga antes de guardar.',
+            );
+          base = parseWorkspace(history.payload);
+        }
         const before = parseWorkspace(row.payload),
-          payload = await update(before),
+          payload = await update(before, base),
           value = JSON.stringify(payload),
           now = new Date().toISOString();
         const revision = row.revision + 1;
         const result = await tx.offersWorkspaceState.updateMany({
-          where: { id: 1, revision: expectedRevision },
+          where: { id: 1, revision: row.revision },
           data: { revision, payload: value, updatedAt: now },
         });
         if (result.count !== 1)
