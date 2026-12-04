@@ -43,6 +43,7 @@ import {
 } from './imports/product-parser';
 import { originalData } from './config/offers-data-files';
 import { clearRoutePreference } from './domain/product-preferences';
+import { mergeWorkspaceChanges } from './domain/workspace-concurrency';
 const reviewed = originalData('reviewed-product-structures');
 
 @Injectable()
@@ -70,12 +71,15 @@ export class OffersManagerNativeService {
     return (await this.repository.commit(
       user,
       request.expectedRevision,
-      (before) => {
-        const after = normalizeState(before, input);
+      (before, base) => {
+        const candidate = base ? mergeWorkspaceChanges(base, input, before) : input;
+        const after = normalizeState(before, candidate);
         this.policy.assertDelta(user, before, after);
         return after;
       },
       action,
+      undefined,
+      action === 'native-save',
     )) as OffersWorkspaceSnapshot;
   }
   private assertRevision(
