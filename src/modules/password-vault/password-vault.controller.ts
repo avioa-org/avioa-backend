@@ -11,7 +11,12 @@ import {
   UseGuards,
   Headers,
   Delete,
+  UploadedFile,
+  UseInterceptors,
+  BadRequestException,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { memoryStorage } from 'multer';
 import { PasswordVaultService } from './password-vault.service';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
 import { CreatePasswordDto } from './dto/create-password.dto';
@@ -45,6 +50,28 @@ export class PasswordVaultController {
     @CurrentUser('userId') userId: string,
   ) {
     return await this.passwordVaultService.create(userId, dto);
+  }
+
+  @Post('import')
+  @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: memoryStorage(),
+      limits: { fileSize: 5 * 1024 * 1024 },
+    }),
+  )
+  async importExcel(
+    @UploadedFile() file: Express.Multer.File,
+    @Body('userIds') userIds: string | string[],
+    @Body('departments') departments: string | string[],
+    @CurrentUser('userId') userId: string,
+  ) {
+    if (!file)
+      throw new BadRequestException('Debes adjuntar un archivo Excel.');
+    return this.passwordVaultService.importExcel(userId, file, {
+      userIds,
+      departments,
+    });
   }
 
   @Patch('update/:vaultId')
