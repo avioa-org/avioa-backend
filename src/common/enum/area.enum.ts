@@ -9,4 +9,5 @@ export enum Area {
   CONTABILIDAD = 'Contabilidad',
   SERVICIO_AL_CLIENTE = 'Servicio al cliente',
   PRODUCTO = 'Producto',
+  ASISTENCIA_GERENCIAL = 'ASISTENCIA GERENCIAL',
 }
