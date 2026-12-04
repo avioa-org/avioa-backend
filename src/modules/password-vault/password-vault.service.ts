@@ -24,6 +24,12 @@ import {
 } from './dto/create-category.dto';
 import { CreateTagDto } from './dto/create-tag.dto';
 import { PasswordVaultGateway } from './password-vault.gateway';
+import * as XLSX from 'xlsx';
+
+type ImportSharingOptions = {
+  userIds?: string | string[];
+  departments?: string | string[];
+};
 
 interface GeneratorOptions {
   length: number;
@@ -134,6 +140,235 @@ export class PasswordVaultService {
     });
 
     return PasswordMapper.toRespone(password);
+  }
+
+  public async importExcel(
+    ownerId: string,
+    file: Express.Multer.File,
+    sharing: ImportSharingOptions,
+  ) {
+    if (!/\.xlsx$/i.test(file.originalname)) {
+      throw new BadRequestException('El archivo debe tener formato .xlsx.');
+    }
+    if (!Buffer.isBuffer(file.buffer) || file.buffer.length === 0) {
+      throw new BadRequestException(
+        'El archivo Excel llegó vacío o no se pudo recibir.',
+      );
+    }
+    // Los .xlsx son contenedores ZIP. Esto detecta archivos .xls o CSV
+    // renombrados antes de entregarlos a ExcelJS.
+    if (file.buffer[0] !== 0x50 || file.buffer[1] !== 0x4b) {
+      throw new BadRequestException(
+        'El archivo no es un .xlsx válido. Guárdalo desde Excel como “Libro de Excel (*.xlsx)”; no renombres un .xls o CSV.',
+      );
+    }
+
+    const users = this.parseImportList(sharing.userIds);
+    const departments = this.parseImportList(sharing.departments);
+    if (users.includes(ownerId)) {
+      throw new BadRequestException(
+        'No es necesario compartir las credenciales contigo mismo.',
+      );
+    }
+
+    const [existingUsers, existingAreas] = await Promise.all([
+      users.length
+        ? this.prisma.user.findMany({
+            where: { userId: { in: users } },
+            select: { userId: true },
+          })
+        : Promise.resolve([]),
+      departments.length
+        ? this.prisma.user.findMany({
+            where: { area: { in: departments } },
+            select: { area: true },
+            distinct: ['area'],
+          })
+        : Promise.resolve([]),
+    ]);
+    const validUsers = new Set(existingUsers.map((user) => user.userId));
+    const missingUsers = users.filter((id) => !validUsers.has(id));
+    if (missingUsers.length) {
+      throw new BadRequestException(
+        `Usuarios no encontrados: ${missingUsers.join(', ')}`,
+      );
+    }
+    const validAreas = new Set(
+      existingAreas.map((user) => user.area).filter(Boolean),
+    );
+    const missingAreas = departments.filter((area) => !validAreas.has(area));
+    if (missingAreas.length) {
+      throw new BadRequestException(
+        `Áreas no encontradas: ${missingAreas.join(', ')}`,
+      );
+    }
+
+    let rows: unknown[][];
+    try {
+      const workbook = XLSX.read(file.buffer, { type: 'buffer', raw: false });
+      const firstSheetName = workbook.SheetNames[0];
+      const worksheet = firstSheetName
+        ? workbook.Sheets[firstSheetName]
+        : undefined;
+      rows = worksheet
+        ? XLSX.utils.sheet_to_json(worksheet, {
+            header: 1,
+            raw: false,
+            defval: '',
+          })
+        : [];
+    } catch (error) {
+      this.logger.error(
+        `No se pudo leer el Excel de password-vault (${file.originalname}, ${file.buffer.length} bytes)`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      throw new BadRequestException('No se pudo leer el archivo Excel.');
+    }
+    if (rows.length < 2) {
+      throw new BadRequestException(
+        'El Excel debe incluir encabezados y al menos una credencial.',
+      );
+    }
+
+    const normalize = (value: unknown) =>
+      String(value ?? '')
+        .trim()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toUpperCase();
+    const headers = new Map<string, number>();
+    rows[0].forEach((header, column) => headers.set(normalize(header), column));
+    const required = ['MAYORISTA/PLATAFORMA', 'USUARIO', 'CLAVE', 'LINK'];
+    const missingHeaders = required.filter((header) => !headers.has(header));
+    if (missingHeaders.length) {
+      throw new BadRequestException(
+        `Faltan columnas requeridas: ${missingHeaders.join(', ')}`,
+      );
+    }
+
+    const entries: Array<{
+      title: string;
+      username: string;
+      password: string;
+      website?: string;
+    }> = [];
+    const rowErrors: string[] = [];
+    rows.slice(1).forEach((row, index) => {
+      const rowNumber = index + 2;
+      const value = (header: string) =>
+        String(row[headers.get(header)!] ?? '').trim();
+      const [title, username, password, website] = required.map(value);
+      if (![title, username, password, website].some(Boolean)) return;
+      if (!title || !username || !password) {
+        rowErrors.push(
+          `Fila ${rowNumber}: plataforma, usuario y clave son obligatorios.`,
+        );
+        return;
+      }
+      if (website && !/^https?:\/\//i.test(website)) {
+        rowErrors.push(
+          `Fila ${rowNumber}: el link debe comenzar con http:// o https://.`,
+        );
+        return;
+      }
+      entries.push({
+        title,
+        username,
+        password,
+        website: website || undefined,
+      });
+    });
+    if (rowErrors.length)
+      throw new BadRequestException({
+        message: 'El Excel contiene filas inválidas.',
+        errors: rowErrors,
+      });
+    if (!entries.length)
+      throw new BadRequestException(
+        'El Excel no contiene credenciales para importar.',
+      );
+    if (entries.length > 500)
+      throw new BadRequestException(
+        'El máximo permitido es 500 credenciales por importación.',
+      );
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      const results: Array<{ passwordVaultId: string }> = [];
+      for (const entry of entries) {
+        const encrypted = this.encryptionService.encrypt(entry.password);
+        const vault = await tx.passwordVault.create({
+          data: {
+            ownerId,
+            title: entry.title,
+            username: entry.username,
+            website: entry.website,
+            passwordEncrypted: encrypted.encrypted,
+            passwordIv: encrypted.iv,
+            passwordAuthTag: encrypted.authTag,
+            passwordHash: this.encryptionService.hash(entry.password),
+            strengthLevel: this.evaluatePassword(entry.password).level,
+          },
+        });
+        await tx.passwordAudit.create({
+          data: {
+            vaultId: vault.passwordVaultId,
+            userId: ownerId,
+            action: 'CREATED',
+          },
+        });
+        for (const userId of users) {
+          await tx.passwordPermission.create({
+            data: { vaultId: vault.passwordVaultId, userId, canView: true },
+          });
+        }
+        for (const department of departments) {
+          await tx.passwordPermission.create({
+            data: { vaultId: vault.passwordVaultId, department, canView: true },
+          });
+        }
+        results.push(vault);
+      }
+      return results;
+    });
+
+    for (const vault of created) {
+      for (const userId of users)
+        this.passwordVaultGateway.emitPasswordSharedToUser(
+          { passwordVaultId: vault.passwordVaultId },
+          userId,
+        );
+      for (const department of departments)
+        this.passwordVaultGateway.emitPasswordSharedToArea(
+          { passwordVaultId: vault.passwordVaultId },
+          department,
+        );
+    }
+    return {
+      imported: created.length,
+      sharedWithUsers: users.length,
+      sharedWithDepartments: departments,
+    };
+  }
+
+  private parseImportList(value?: string | string[]): string[] {
+    if (value === undefined) return [];
+    let values = Array.isArray(value) ? value : [value];
+    if (values.length === 1 && values[0].trim().startsWith('[')) {
+      try {
+        const parsed: unknown = JSON.parse(values[0]);
+        if (
+          !Array.isArray(parsed) ||
+          !parsed.every((item) => typeof item === 'string')
+        )
+          throw new Error();
+        values = parsed;
+      } catch {
+        throw new BadRequestException(
+          'Las personas y áreas deben enviarse como lista.',
+        );
+      }
+    }
+    return [...new Set(values.map((item) => item.trim()).filter(Boolean))];
   }
 
   public async update(userId: string, vaultId: string, dto: UpdatePasswordDto) {
