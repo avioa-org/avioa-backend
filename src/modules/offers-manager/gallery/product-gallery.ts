@@ -1,8 +1,9 @@
-import { build, detail } from '../../offers-query/domain/query-engine';
+import { build } from '../../offers-query/domain/query-engine';
+import { formatAdvisorMessage } from '../domain/advisor-message';
 import type { OffersWorkspaceSnapshot } from '../types/offers-manager.native.types';
 
 /** Read-only view over saved Product offers. The commercial engine owns eligibility of
- * dates, prices, options and the exact bot message; no Hunter capture is loaded. */
+ * dates, prices and options. Advisor copy has its own formatter; no Hunter capture is loaded. */
 export class ProductGalleryError extends Error {
   constructor(
     readonly status: 400 | 404,
@@ -651,7 +652,7 @@ export function readProductGallery(
   if (typeof id !== 'string' || !safeId.test(id))
     bad('Identificador de oferta inválido.');
   const q = parseGalleryDetailFilters(input),
-    { model, groups, byId } = modelFor(snapshot, now);
+    { groups, byId } = modelFor(snapshot, now);
   const g = groups.find((x) => x.id === id),
     o = byId.get(id);
   if (!g || !o) return missing();
@@ -660,16 +661,9 @@ export function readProductGallery(
   const pageSize = 50,
     optionsPageCount = Math.ceil(g.options.length / pageSize),
     page = Math.min(q.page, Math.max(1, optionsPageCount));
-  // Same function, same group and option ID as GET /ofertas-api/ofertas/:id/mensaje.
-  // Do not use the editor preview or the search endpoint that appends alternatives.
-  const message = detail(
-    model,
-    id,
-    q.opcion
-      ? { fuente: 'producto', opcion: q.opcion }
-      : { fuente: 'producto' },
-    'mensaje',
-  ).mensaje_whatsapp;
+  // Reuse eligible commercial options, but format the employee copy separately from the bot API.
+  // Use all options for the complete message, regardless of the summaries pagination.
+  const message = formatAdvisorMessage(o, selected ? [selected] : g.options);
   return {
     id: g.id,
     code: o.id,

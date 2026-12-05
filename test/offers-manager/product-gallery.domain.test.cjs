@@ -23,13 +23,16 @@ test('G-01 only eligible saved offers, never pilots, automatic rates, drafts, ar
   for(const o of invalid)assert.throws(()=>readAt(s,o),e=>status(e,404));
   assert.throws(()=>read(s,'h_a',{},now),e=>status(e,400));
 });
-test('G-02 default and selected messages are byte-for-byte identical to commercial engine',()=>{
+test('G-02 advisor copy preserves eligible API prices and selected option without changing public bot messages',()=>{
   const s=snapshot([valid,offer('OTHER')]);
   const realSettings={hotels:[{id:'73440',name:'Divi Dutch Village Beach Resort',destination:'Aruba'}],services:{transferGroups:[],domesticDestinations:[],medicalInternationalPerDay:5000,medicalDomesticPerDay:3000}};
   const full=core.build({payload:s.payload,rows:[rate()],config:realSettings,revision:s.revision,now});
   const d=readAt(s,valid);
-  assert.equal(d.message,core.detail(full,id(valid),{fuente:'producto'},'mensaje').mensaje_whatsapp);
-  assert.equal(readAt(s,valid,{opcion:d.options[0].id}).message,core.detail(full,id(valid),{fuente:'producto',opcion:d.options[0].id},'mensaje').mensaje_whatsapp);
+  const apiMessage=core.detail(full,id(valid),{fuente:'producto'},'mensaje').mensaje_whatsapp;
+  assert.notEqual(d.message,apiMessage);assert(apiMessage.includes('Fechas disponibles:'));
+  const chosen=readAt(s,valid,{opcion:d.options[0].id});
+  for(const message of [d.message,chosen.message]){assert(message.includes('Hotel fixture'));assert(message.includes("$1'000.000 COP"));assert(message.includes('Del 1 al 4 de febrero 2027'));}
+  assert.equal(chosen.selectedOption.id,d.options[0].id);
   assert(!d.message.includes('Otras ofertas:'));assert(!d.message.includes('COSTOS INTERNOS'));assert(!d.message.includes('Plan Separa'));
 });
 test('G-03 exact internal fields only in individual authenticated detail projection',()=>{
