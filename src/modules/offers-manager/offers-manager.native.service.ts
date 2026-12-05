@@ -34,7 +34,7 @@ import {
   normalizeState,
   preserveEditableFields,
 } from './domain/offer-normalizer';
-import { formatOfferMessage } from './domain/offer-message';
+import { formatAdvisorPreview } from './domain/advisor-message';
 import {
   piPrepare,
   piAdopt,
@@ -165,7 +165,7 @@ export class OffersManagerNativeService {
     if (input.mode) copy.messageMode = input.mode;
     let text: string;
     try {
-      text = formatOfferMessage(
+      text = formatAdvisorPreview(
         copy,
         input.variantId ?? null,
         input.scope ?? (input.variantId ? 'selectedVariant' : 'all'),
