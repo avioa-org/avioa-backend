@@ -109,7 +109,6 @@ let whatsappOfferText: any = function (o: any, selectedRows: any = null): any {
     o.origin ||
     'Origen por definir';
   const lines: any = [
-    `🌴 *${o.title}*`,
     `✈️ Desde ${origin} hacia ${o.destName || o.dest}`,
   ];
   if (o.description) lines.push('', o.description);
@@ -420,7 +419,7 @@ let whatsappText: any = function (o: any, p: any, v: any) {
   const conditions = hunterCommercialConditions(o)
     .map((c) => '• ' + c.text)
     .join('\n');
-  return `🌴 ${o.title}\n✈️ ${o.origin} → ${o.destName || o.dest}\n🌙 ${p.label || p.nights + ' noches'}\n${time}\n\n🏨 ${v.name}\n${v.meal && v.meal !== 'POR_CONFIRMAR' && v.meal !== 'NO_INDICADO' ? `🍽️ ${mealName(v.meal)}\n` : ''}${price}${promoText ? '\n' + promoText : ''}\n\n✅ Incluye:\n${inc || 'Por completar'}\n\n🚫 No incluye:\n${ex || 'No informado'}${chargeText ? '\n\n⚠️ Cargos adicionales no incluidos:\n' + chargeText : ''}${conditions ? '\n\n📋 Condiciones importantes:\n' + conditions : ''}${o.commercialMessage && (!o.importedCommercialMessage || o.commercialMessage !== o.importedCommercialMessage) ? '\n\n' + o.commercialMessage : ''}\n\n📌 ${o.publicNote || 'Tarifa sujeta a disponibilidad y reconfirmación.'}${!o.availabilityConfirmed ? '\nDisponibilidad no confirmada.' : ''}${!o.priceConfirmed ? '\nPrecio de referencia no reconfirmado.' : ''}`;
+  return `✈️ ${o.origin} → ${o.destName || o.dest}\n🌙 ${p.label || p.nights + ' noches'}\n${time}\n\n🏨 ${v.name}\n${v.meal && v.meal !== 'POR_CONFIRMAR' && v.meal !== 'NO_INDICADO' ? `🍽️ ${mealName(v.meal)}\n` : ''}${price}${promoText ? '\n' + promoText : ''}\n\n✅ Incluye:\n${inc || 'Por completar'}\n\n🚫 No incluye:\n${ex || 'No informado'}${chargeText ? '\n\n⚠️ Cargos adicionales no incluidos:\n' + chargeText : ''}${conditions ? '\n\n📋 Condiciones importantes:\n' + conditions : ''}${o.commercialMessage && (!o.importedCommercialMessage || o.commercialMessage !== o.importedCommercialMessage) ? '\n\n' + o.commercialMessage : ''}\n\n📌 ${o.publicNote || 'Tarifa sujeta a disponibilidad y reconfirmación.'}${!o.availabilityConfirmed ? '\nDisponibilidad no confirmada.' : ''}${!o.priceConfirmed ? '\nPrecio de referencia no reconfirmado.' : ''}`;
 };
 const availableVariantText: any = whatsappText;
 whatsappText = function (o, ...args) {
