@@ -25,6 +25,7 @@ import {
 import { CreateTagDto } from './dto/create-tag.dto';
 import { PasswordVaultGateway } from './password-vault.gateway';
 import * as XLSX from 'xlsx';
+import { BulkShareVaultDto } from './dto/bulk-share-vault.dto';
 
 type ImportSharingOptions = {
   userIds?: string | string[];
@@ -808,6 +809,143 @@ export class PasswordVaultService {
     });
 
     return permission;
+  }
+
+  async bulkShare(actingUserId: string, dto: BulkShareVaultDto) {
+    const vaultIds = dto.vaultIds;
+    const userIds = [...new Set(dto.userIds ?? [])];
+    const departments = [
+      ...new Set(
+        (dto.departments ?? [])
+          .map((department) => department.trim())
+          .filter(Boolean),
+      ),
+    ];
+
+    if (userIds.length === 0 && departments.length === 0) {
+      throw new BadRequestException(
+        'Debes indicar al menos una persona o área.',
+      );
+    }
+    if (userIds.includes(actingUserId)) {
+      throw new BadRequestException(
+        'No es necesario compartir las credenciales contigo mismo.',
+      );
+    }
+
+    const [users, areas] = await Promise.all([
+      userIds.length
+        ? this.prisma.user.findMany({
+            where: { userId: { in: userIds } },
+            select: { userId: true },
+          })
+        : Promise.resolve([]),
+      departments.length
+        ? this.prisma.user.findMany({
+            where: { area: { in: departments } },
+            select: { area: true },
+            distinct: ['area'],
+          })
+        : Promise.resolve([]),
+    ]);
+    const knownUsers = new Set(users.map(({ userId }) => userId));
+    const unknownUsers = userIds.filter((id) => !knownUsers.has(id));
+    if (unknownUsers.length) {
+      throw new BadRequestException(
+        `Usuarios no encontrados: ${unknownUsers.join(', ')}`,
+      );
+    }
+    const knownAreas = new Set(areas.map(({ area }) => area).filter(Boolean));
+    const unknownAreas = departments.filter((area) => !knownAreas.has(area));
+    if (unknownAreas.length) {
+      throw new BadRequestException(
+        `Áreas no encontradas: ${unknownAreas.join(', ')}`,
+      );
+    }
+
+    await Promise.all(
+      vaultIds.map((vaultId) => this.assetCanAdmin(actingUserId, vaultId)),
+    );
+
+    const grants = vaultIds.flatMap((vaultId) => [
+      ...userIds.map((userId) => ({
+        vaultId,
+        userId,
+        department: null as string | null,
+      })),
+      ...departments.map((department) => ({
+        vaultId,
+        userId: null as string | null,
+        department,
+      })),
+    ]);
+    const existing = await this.prisma.passwordPermission.findMany({
+      where: {
+        vaultId: { in: vaultIds },
+        OR: [
+          ...(userIds.length ? [{ userId: { in: userIds } }] : []),
+          ...(departments.length ? [{ department: { in: departments } }] : []),
+        ],
+      },
+      select: { vaultId: true, userId: true, department: true },
+    });
+    const existingKeys = new Set(
+      existing.map(
+        (permission) =>
+          `${permission.vaultId}:${permission.userId ? `user:${permission.userId}` : `area:${permission.department}`}`,
+      ),
+    );
+    const newGrants = grants.filter(
+      (grant) =>
+        !existingKeys.has(
+          `${grant.vaultId}:${grant.userId ? `user:${grant.userId}` : `area:${grant.department}`}`,
+        ),
+    );
+
+    if (!newGrants.length) {
+      return { shared: 0, unchanged: grants.length, vaults: vaultIds.length };
+    }
+
+    const newlySharedVaultIds = new Set(
+      newGrants.map(({ vaultId }) => vaultId),
+    );
+    await this.prisma.$transaction(async (tx) => {
+      await tx.passwordPermission.createMany({
+        data: newGrants.map((grant) => ({
+          ...grant,
+          canView: dto.canView,
+          canEdit: dto.canEdit,
+          canAdmin: dto.canAdmin,
+        })),
+      });
+      await tx.passwordAudit.createMany({
+        data: [...newlySharedVaultIds].map((vaultId) => ({
+          vaultId,
+          userId: actingUserId,
+          action: 'SHARED' as const,
+        })),
+      });
+    });
+
+    for (const grant of newGrants) {
+      if (grant.userId) {
+        this.passwordVaultGateway.emitPasswordSharedToUser(
+          { passwordVaultId: grant.vaultId },
+          grant.userId,
+        );
+      } else if (grant.department) {
+        this.passwordVaultGateway.emitPasswordSharedToArea(
+          { passwordVaultId: grant.vaultId },
+          grant.department,
+        );
+      }
+    }
+
+    return {
+      shared: newGrants.length,
+      unchanged: grants.length - newGrants.length,
+      vaults: vaultIds.length,
+    };
   }
 
   async updatePermission(

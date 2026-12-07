@@ -34,6 +34,7 @@ import {
   UpdateCategoryDto,
 } from './dto/create-category.dto';
 import { CreateTagDto } from './dto/create-tag.dto';
+import { BulkShareVaultDto } from './dto/bulk-share-vault.dto';
 
 @Controller('password-vault')
 @UseGuards(JwtAuthGuard)
@@ -234,6 +235,15 @@ export class PasswordVaultController {
     @Body() dto: ShareVaultDto,
   ) {
     return await this.passwordVaultService.share(user, vaultId, dto);
+  }
+
+  @Post('bulk-sharing')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  async bulkShare(
+    @CurrentUser('userId') userId: string,
+    @Body() dto: BulkShareVaultDto,
+  ) {
+    return this.passwordVaultService.bulkShare(userId, dto);
   }
 
   @Post('category/create')
