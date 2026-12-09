@@ -482,6 +482,7 @@ function filterOptions(g: Group, o: RecordOffer, q: GalleryFilters, includeGroup
   const words = norm(q.search).split(' ').filter(Boolean);
   const common = [
     o.id,
+    o.title,
     g.titulo,
     g.destino.nombre,
     g.destino.codigo,
@@ -532,7 +533,7 @@ function bulletinMatchesGallery(g: Group, o: RecordOffer, q: GalleryFilters) {
     cityMatches(g.origen, q.origen) && cityMatches(g.destino, q.destino) &&
     (!q.tipo || q.tipo === 'otro') && !q.grupo && !q.regimen &&
     (!q.search || (dailyBulletinSearch(q.search) && dailyBulletinTitle(g.titulo)) ||
-      norm(q.search).split(' ').every(word => norm(g.titulo + ' ' + productBulletinMessage(o)).includes(word)));
+      norm(q.search).split(' ').every(word => norm(str(o.title) + ' ' + g.titulo + ' ' + productBulletinMessage(o)).includes(word)));
 }
 
 function destinationSummaries(entries: { group: Group; options: Option[] }[]) {
@@ -582,7 +583,8 @@ function summary(
   return {
     id: g.id,
     code: o.id,
-    title: g.titulo,
+    // This gallery is for employees; customer messages keep the commercial title.
+    title: str(o.title).trim() || g.titulo,
     ...(g.formato === 'boletin' ? { format: 'boletin' as const } : {}),
     description: short(g.formato === 'boletin' ? productBulletinMessage(o) : str(o.description).trim(), 480),
     category: galleryCategory(g.destino),
@@ -623,10 +625,11 @@ function compareSummary(
   a: ReturnType<typeof summary>,
   b: ReturnType<typeof summary>,
   order: Order,
+  dailyBulletins: ReadonlySet<string>,
 ) {
   const byTitle = () =>
     a.title.localeCompare(b.title, 'es') || a.id.localeCompare(b.id);
-  if (order === 'relevancia') return Number(b.format === 'boletin' && dailyBulletinTitle(b.title)) - Number(a.format === 'boletin' && dailyBulletinTitle(a.title)) || b.priority - a.priority || byTitle();
+  if (order === 'relevancia') return Number(dailyBulletins.has(b.id)) - Number(dailyBulletins.has(a.id)) || b.priority - a.priority || byTitle();
   if (order === 'nombre') return byTitle();
   if (order === 'salida')
     return (
@@ -664,6 +667,8 @@ export function listProductGallery(
 ) {
   const q = parseGalleryFilters(input),
     { groups, byId } = modelFor(snapshot, now);
+  // Renaming an internal label must not change the daily bulletin's relevance.
+  const dailyBulletins = new Set(groups.filter(g => g.formato === 'boletin' && dailyBulletinTitle(g.titulo)).map(g => g.id));
   const facets = {
     destinations: cityChoices(groups, 'destino'),
     origins: cityChoices(groups, 'origen'),
@@ -680,7 +685,7 @@ export function listProductGallery(
       const options = filterOptions(g, o, q);
       return options.length || bulletinMatchesGallery(g, o, q) ? [summary(g, o, options, hotels)] : [];
     })
-    .sort((a, b) => compareSummary(a, b, q.orden));
+    .sort((a, b) => compareSummary(a, b, q.orden, dailyBulletins));
   const pageCount = Math.ceil(rows.length / q.limit),
     page = Math.min(q.page, Math.max(1, pageCount));
   return {
@@ -732,7 +737,7 @@ export function readProductGallery(
   return {
     id: g.id,
     code: o.id,
-    title: g.titulo,
+    title: str(o.title).trim() || g.titulo,
     ...(g.formato === 'boletin' ? { format: 'boletin' as const } : {}),
     description: g.formato === 'boletin' ? '' : str(o.description),
     revision: snapshot.revision,
