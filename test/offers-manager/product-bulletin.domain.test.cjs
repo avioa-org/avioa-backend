@@ -128,16 +128,22 @@ test('ninguna proyección comercial incorpora notas, costos o texto interno', ()
   const model = build([o]);
   assert.doesNotMatch(JSON.stringify(core.query(model, {})), /SECRET_/);
   assert.doesNotMatch(JSON.stringify(core.detail(model, id(o))), /SECRET_/);
-  assert.doesNotMatch(JSON.stringify(gallery.listProductGallery(snapshot([o]), {}, [], now)), /SECRET_/);
+  const page = gallery.listProductGallery(snapshot([o]), {}, [], now);
+  assert.equal(page.items[0].title, o.title);
+  assert.doesNotMatch(JSON.stringify(page), /SECRET_(NOTES|CELLS|ASSEMBLY|PAYMENT)/);
+  assert.equal(gallery.readProductGallery(snapshot([o]), id(o), {}, now).title, o.title);
+  assert.equal(gallery.listProductGallery(snapshot([o]), { search: 'secret internal title' }, [], now).total, 1);
   assert.equal(formatAdvisorPreview(o), text);
 });
 
 test('Ofertas del día se ve en la primera página del orden predeterminado del tarifario', () => {
-  const o = bulletin();
+  const o = { ...bulletin(), title: 'Z Control diario Producto', commercialTitle: 'Ofertas del día' };
   const s = snapshot([...Array.from({ length: 40 }, (_, i) => offer('PLAN-' + i)), o]);
   const page = gallery.listProductGallery(s, { orden: 'relevancia' }, [], now);
   assert.equal(page.total, 41);
   assert.equal(page.items[0].code, o.id);
+  assert.equal(page.items[0].title, o.title);
+  assert.equal(gallery.listProductGallery(s, { search: 'ofertas de hoy' }, [], now).items[0].title, o.title);
 });
 test('un boletín pegado en una sola línea conserva exactamente ese texto', () => {
   const single = text.replace(/\n/g, ' ');

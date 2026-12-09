@@ -22,18 +22,39 @@ test('historical offers retain identical messages when the new commercial name i
     assert.deepEqual(n.groups,m.groups);assert.equal(JSON.stringify(o),before);
   }
 });
-test('commercial edit reaches advisor copy, Product cards and bot messages without changing option prices, dates or IDs',()=>{
+test('Product cards and detail show the internal title while advisor copy and bot messages use the commercial title',()=>{
   const o=offer('SMR',{title:'Bloqueos Santa Marta desde Medellín',dest:'SMR',destName:'Santa Marta'});
   const old=model(o),edited={...o,commercialTitle:'Santa Marta desde Medellín'},m=model(edited),id=m.groups[0].id;
   assert.deepEqual(m.groups[0].options,old.groups[0].options);
   const s=snapshot(edited),page=listProductGallery(s,{},[],now),card=readProductGallery(s,id,{},now);
-  assert.equal(page.items[0].title,'Santa Marta desde Medellín');
+  assert.equal(page.items[0].title,o.title);assert.equal(card.title,o.title);
   assert.match(card.message,/^Santa Marta /);assert.doesNotMatch(card.message,/Bloqueos/);
   const bot=detail(m,id,{},'mensaje');
   assert.equal(detail(m,id).titulo,'Santa Marta desde Medellín');assert.doesNotMatch(JSON.stringify(bot),/Bloqueos/);
   assert.doesNotMatch(formatAdvisorPreview(edited),/Bloqueos/);
   assert.doesNotMatch(formatAdvisorPreview(edited,edited.variants[0].id,'selectedVariant'),/Bloqueos/);
   assert.equal(o.title,'Bloqueos Santa Marta desde Medellín');assert.equal(o.commercialTitle,undefined);
+});
+test('internal gallery searches both titles and sorts by the displayed internal title without changing shared data',()=>{
+  const a=offer('A',{title:'Z Bloqueos Santa Marta',commercialTitle:'A Escapada al mar'});
+  const b=offer('B',{title:'A Control Aruba',commercialTitle:'Z Caribe'});
+  const payload=workspace([a,b]),before=JSON.stringify(payload),s={...snapshot(a),payload};
+  for(const search of ['bloqueos','escapada']){
+    const page=listProductGallery(s,{search},[],now);
+    assert.equal(page.total,1);assert.equal(page.items[0].title,a.title);
+  }
+  assert.deepEqual(listProductGallery(s,{orden:'nombre'},[],now).items.map(x=>x.code),['B','A']);
+  const renamed={...a,title:'Nuevo control interno'};
+  assert.deepEqual(model(renamed).groups,model(a).groups);
+  assert.equal(formatAdvisorPreview(renamed),formatAdvisorPreview(a));
+  assert.equal(JSON.stringify(payload),before);
+});
+test('a missing internal title falls back to the existing commercial name in both gallery projections',()=>{
+  for(const title of [undefined,null,'','   ']){
+    const o=offer('FALLBACK',{title,commercialTitle:'Santa Marta comercial'}),s=snapshot(o),m=model(o);
+    assert.equal(listProductGallery(s,{},[],now).items[0].title,'Santa Marta comercial');
+    assert.equal(readProductGallery(s,m.groups[0].id,{},now).title,'Santa Marta comercial');
+  }
 });
 test('independent titles persist through validation, normalization, JSON reload and a later save from an older client',()=>{
   const o=offer('SMR',{title:'Bloqueos Santa Marta',commercialTitle:'Santa Marta'}),unrelated=offer('OTHER',{title:'Otra oferta'});
