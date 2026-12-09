@@ -42,6 +42,8 @@ export function validateWorkspace(
     invalid('Preferencias de Producto inválidas.');
   entities(p.offers, 'offers');
   for (const o of p.offers) {
+    if (o.commercialTitle !== undefined && typeof o.commercialTitle !== 'string')
+      invalid(`${o.id}.commercialTitle debe ser un texto.`);
     if (
       o.status !== undefined &&
       !['BORRADOR', 'EN_REVISION', 'PUBLICADA_DEMO'].includes(o.status)

@@ -1,4 +1,5 @@
 import { offerOccupancyBase } from '../../offers-manager/catalog/hunter-occupancy';
+import { commercialOfferTitle } from '../../offers-manager/domain/offer-titles';
 // Port of recovered pure source. Types added at the JSON boundary; no DOM/runtime execution.
 // Single commercial read model for the portal simulator and the external API.
 import { createHash, timingSafeEqual } from 'node:crypto';
@@ -132,7 +133,7 @@ function build({ payload, rows, config, revision = 0, sync = null, now = Date.no
             option.hotel = hotelIdentity(option.hotel, o.dest, o.destName);
         if (!options.length)
             continue;
-        groups.push({ id: 'p_' + Buffer.from(String(o.id)).toString('base64url'), tipo: ({ VUELO_HOTEL: 'vuelo_hotel', CRUCERO: 'crucero', CIRCUITO: 'circuito' })[o.kind] || 'otro', fuente: 'producto', titulo: clean(o.title), origen: { codigo: code(o.origin) || null, nombre: cityNames[code(o.origin)] || code(o.origin) || null }, destino: { codigo: code(o.dest) || null, nombre: clean(o.destName || cityNames[code(o.dest)] || o.dest) }, incluye: strings(o.includes), no_incluye: strings(o.excludes), condiciones: strings(o.conditions), options, prioridad: Number(payload.productoDefaults?.[code(o.origin) + '|' + norm(o.destName || o.dest)]) > 0 && Number(payload.productoDefaults[code(o.origin) + '|' + norm(o.destName || o.dest)]) === Number(o.sourceCampaignRow || String(o.workbookKey || '').replace('BOT-C', '')) ? 2 : o.defaultForDestination === true ? 1 : 0 });
+        groups.push({ id: 'p_' + Buffer.from(String(o.id)).toString('base64url'), tipo: ({ VUELO_HOTEL: 'vuelo_hotel', CRUCERO: 'crucero', CIRCUITO: 'circuito' })[o.kind] || 'otro', fuente: 'producto', titulo: clean(commercialOfferTitle(o)), origen: { codigo: code(o.origin) || null, nombre: cityNames[code(o.origin)] || code(o.origin) || null }, destino: { codigo: code(o.dest) || null, nombre: clean(o.destName || cityNames[code(o.dest)] || o.dest) }, incluye: strings(o.includes), no_incluye: strings(o.excludes), condiciones: strings(o.conditions), options, prioridad: Number(payload.productoDefaults?.[code(o.origin) + '|' + norm(o.destName || o.dest)]) > 0 && Number(payload.productoDefaults[code(o.origin) + '|' + norm(o.destName || o.dest)]) === Number(o.sourceCampaignRow || String(o.workbookKey || '').replace('BOT-C', '')) ? 2 : o.defaultForDestination === true ? 1 : 0 });
     }
     const hotels: any = new Map(config.hotels.map((h: any) => [h.id, h])), transfer: any = new Map(config.services.transferGroups.flatMap((g: any) => g.hotelIds.map((id: any) => [code(id), Number(g.amount)])));
     const bucket: any = new Map();
