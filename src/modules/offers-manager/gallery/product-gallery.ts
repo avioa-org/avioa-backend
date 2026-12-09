@@ -255,6 +255,7 @@ type HotelPhoto = {
 };
 export type GalleryFilters = {
   categoria?: Category;
+  grupo?: string;
   search: string;
   destino: string;
   origen: string;
@@ -306,6 +307,7 @@ export function parseGalleryFilters(input: unknown = {}): GalleryFilters {
     'page',
     'limit',
     'categoria',
+    'grupo',
   ]);
   const limit = positiveInt(q.limit, 12, 48);
   if (![12, 24, 48].includes(limit))
@@ -318,6 +320,7 @@ export function parseGalleryFilters(input: unknown = {}): GalleryFilters {
     bad('Orden inválido.');
   return {
     ...(q.categoria ? { categoria: q.categoria as Category } : {}),
+    ...(q.grupo ? { grupo: q.grupo } : {}),
     search: q.search || '',
     destino: q.destino || '',
     origen: q.origen || '',
@@ -440,7 +443,33 @@ function approvedPhoto(g: Group, hotels: readonly HotelPhoto[]) {
 }
 const cityMatches = (c: City, value: string) =>
   !value || norm(c.codigo) === norm(value) || norm(c.nombre) === norm(value);
-function filterOptions(g: Group, o: RecordOffer, q: GalleryFilters) {
+
+/** Display buckets only: no destination, option, price or commercial message is rewritten. */
+function destinationBucket(g: Group, option: Option): string {
+  const label = str(g.destino.nombre).trim() || str(g.destino.codigo).trim();
+  if (galleryCategory(g.destino) === 'Punta Cana') {
+    if (/\briu\b/i.test(str(option.hotel.nombre)) ||
+      (!option.hotel.nombre && /\briu\b/i.test(g.titulo))) return 'RIU Punta Cana';
+    return option.dias ? `Punta Cana ${option.dias} días` : 'Punta Cana';
+  }
+  if (galleryCategory(g.destino) === 'Suramérica') {
+    const countries: [string, string[], RegExp][] = [
+      ['Argentina', ['BUE', 'EZE', 'AEP', 'BRC'], /^(argentina|buenos aires|bariloche)$/],
+      ['Brasil', ['RIO', 'GIG', 'SDU', 'GRU', 'SAO', 'FLN', 'IGU', 'SSA', 'REC', 'FOR', 'NAT', 'MCZ'], /^(brasil|rio de janeiro|sao paulo|salvador|florianopolis)$/],
+      ['Bolivia', ['LPB', 'VVI'], /^(bolivia|la paz|santa cruz)$/],
+      ['Chile', ['SCL'], /^(chile|santiago de chile)$/],
+      ['Ecuador', ['UIO', 'GYE'], /^(ecuador|quito|guayaquil)$/],
+      ['Perú', ['LIM', 'CUZ'], /^(peru|lima|cusco|cuzco)$/],
+      ['Uruguay', ['MVD', 'PDP'], /^(uruguay|montevideo|punta del este)$/],
+      ['Paraguay', ['ASU'], /^(paraguay|asuncion)$/],
+    ];
+    return countries.find(([, codes]) => codes.includes(str(g.destino.codigo).toUpperCase()))?.[0] ||
+      countries.find(([, , pattern]) => pattern.test(norm(label)))?.[0] || label;
+  }
+  return label;
+}
+
+function filterOptions(g: Group, o: RecordOffer, q: GalleryFilters, includeGroup = true) {
   if (q.categoria && galleryCategory(g.destino) !== q.categoria) return [];
   if (
     !cityMatches(g.origen, q.origen) ||
@@ -468,6 +497,7 @@ function filterOptions(g: Group, o: RecordOffer, q: GalleryFilters) {
     .join(' ');
   return g.options.filter(
     (option) =>
+      (!includeGroup || !q.grupo || norm(destinationBucket(g, option)) === norm(q.grupo)) &&
       (!q.regimen || norm(q.regimen) === norm(option.regimen)) &&
       words.every((word) =>
         norm(
@@ -493,6 +523,25 @@ function filterOptions(g: Group, o: RecordOffer, q: GalleryFilters) {
         ).includes(word),
       ),
   );
+}
+
+function destinationSummaries(entries: { group: Group; options: Option[] }[]) {
+  const buckets = new Map<string, { label: string; offers: Set<string>; options: Option[] }>();
+  for (const { group, options } of entries) for (const option of options) {
+    const label = destinationBucket(group, option);
+    if (!label) continue;
+    const key = norm(label);
+    if (!buckets.has(key)) buckets.set(key, { label, offers: new Set(), options: [] });
+    const bucket = buckets.get(key)!;
+    bucket.offers.add(group.id);
+    bucket.options.push(option);
+  }
+  return [...buckets.values()].sort((a, b) => a.label.localeCompare(b.label, 'es', { numeric: true })).map((bucket) => ({
+    value: bucket.label,
+    label: bucket.label,
+    offerCount: bucket.offers.size,
+    prices: pricesFor(bucket.options),
+  }));
 }
 function cityChoices(groups: Group[], key: 'origen' | 'destino') {
   const choices = new Map<string, string>();
@@ -610,6 +659,10 @@ export function listProductGallery(
     regimes: unique(groups.flatMap((g) => g.options.map((o) => o.regimen))),
     types: unique(groups.map((g) => g.tipo)),
   };
+  // The complete filtered dataset, independent of page and the selected bucket.
+  const destinations = destinationSummaries(groups.map((g) => ({
+    group: g, options: filterOptions(g, byId.get(g.id)!, q, false),
+  })));
   const rows = groups
     .flatMap((g) => {
       const o = byId.get(g.id)!;
@@ -626,6 +679,7 @@ export function listProductGallery(
     limit: q.limit,
     pageCount,
     facets,
+    destinationSummaries: destinations,
     items: rows.slice((page - 1) * q.limit, page * q.limit),
   };
 }

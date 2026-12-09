@@ -50,7 +50,7 @@ test('G-04 pagination is bounded, stable, clamps after removal and does not seri
   assert.equal(new Set([...p.items,...p2.items,...p3.items].map(o=>o.id)).size,31);
   assert.equal(listAt(s,{limit:'24'}).items.length,24);assert.equal(listAt(s,{limit:'48'}).items.length,31);
   assert(!('options' in p.items[0]));assert(!('payload' in p));assert(!('message' in p.items[0]));
-  assert.deepEqual(listAt(snapshot([]),{page:'99'}),{revision:1,total:0,page:1,limit:12,pageCount:0,facets:{destinations:[],origins:[],regimes:[],types:[]},items:[]});
+  assert.deepEqual(listAt(snapshot([]),{page:'99'}),{revision:1,total:0,page:1,limit:12,pageCount:0,facets:{destinations:[],origins:[],regimes:[],types:[]},destinationSummaries:[],items:[]});
 });
 test('G-05 accent-insensitive text and combined origin, destination, regime, type filters',()=>{
   const other=offer('OTHER',{origin:'BOG',dest:'CUN',destName:'Cancún',title:'Bogotá plan'});other.variants[0].meal='TODO_INCLUIDO';
@@ -115,4 +115,40 @@ test('G-R02 search covers actual dates, includes, original commercial source, pr
 test('G-R03 dates are unique, complete across pages, and retain cross-month dates; older and relevance orders work',()=>{
  const a=offer('A',{updatedAt:'2026-11-25T12:00:00Z'}),b=offer('B',{updatedAt:'2026-11-26T12:00:00Z',defaultForDestination:true});a.periods[0].extraDates=[{start:'2027-03-30',end:'2027-04-02'}];a.variants=Array.from({length:60},(_,i)=>({...a.variants[0],id:'v'+i}));
  const s=snapshot([a,b]);assert.equal(listAt(s,{orden:'actualizacion_asc'}).items[0].code,'A');assert.equal(listAt(s,{orden:'relevancia'}).items[0].code,'B');assert.equal(listAt(s,{orden:'relevancia'}).items[0].highlighted,true);const d=readAt(s,a);assert.equal(d.dates.length,2);assert.equal(d.dates[1].returnDate,'2027-04-02');assert.deepEqual(d.dates,readAt(s,a,{page:'2'}).dates);assert.equal(d.options.length,50);
+});
+
+test('G-D01 destination minima cover all pages and react to origin and search without leaking internal data',()=>{
+ const offers=Array.from({length:20},(_,i)=>{const o=offer('MIN-'+String(i).padStart(2,'0'),{title:'Oferta '+String(i).padStart(2,'0'),internalAssembly:'PRIVATE_ASSEMBLY_MIN'});o.variants[0].price=2000000-i*10000;return o;});
+ const cheapest=offer('LAST',{title:'ZZ oferta económica',origin:'BOG'});cheapest.variants[0].price=800000;offers.push(cheapest);
+ const s=snapshot(offers),before=JSON.stringify(s),a=listAt(s,{orden:'nombre'}),b=listAt(s,{orden:'nombre',page:'2'});
+ assert.equal(a.items.length,12);assert(!a.items.some(o=>o.code==='LAST'));
+ assert.deepEqual(a.destinationSummaries,b.destinationSummaries);assert.equal(a.destinationSummaries[0].offerCount,21);assert.equal(a.destinationSummaries[0].prices[0].valor,800000);
+ const med=listAt(s,{origen:'MDE'});assert.equal(med.destinationSummaries[0].offerCount,20);assert.equal(med.destinationSummaries[0].prices[0].valor,1810000);
+ assert.equal(listAt(s,{search:'ZZ'}).destinationSummaries[0].prices[0].valor,800000);
+ assert.equal(listAt(s,{search:'sin coincidencias'}).destinationSummaries.length,0);
+ assert(!JSON.stringify(a).includes('PRIVATE_ASSEMBLY_MIN'));assert.equal(JSON.stringify(s),before);
+});
+test('G-D02 Punta Cana splits actual options by duration and RIU and filtering preserves sibling choices',()=>{
+ const a=offer('PUJ4',{dest:'PUJ',destName:'Punta Cana'}),b=offer('PUJ5',{dest:'PUJ',destName:'Punta Cana'}),riu=offer('RIU',{dest:'PUJ',destName:'Punta Cana'});
+ a.variants[0].price=1899000;b.periods[0].end='2027-02-05';b.periods[0].nights=4;b.variants[0].price=2199000;riu.variants[0].hotel='Hotel RIU Bambu';riu.variants[0].price=2399000;
+ const outside=offer('ARUBA');outside.variants[0].price=1;const s=snapshot([a,b,riu,outside]);
+ const all=listAt(s,{categoria:'Punta Cana'}),labels=all.destinationSummaries.map(d=>d.label);
+ assert.deepEqual(labels,['Punta Cana 4 días','Punta Cana 5 días','RIU Punta Cana']);
+ const four=listAt(s,{categoria:'Punta Cana',grupo:'punta cana 4 dias',page:'999'});
+ assert.equal(four.total,1);assert.equal(four.page,1);assert.equal(four.items[0].code,'PUJ4');assert.equal(four.items[0].prices[0].valor,1899000);
+ assert.deepEqual(four.destinationSummaries,all.destinationSummaries);
+ assert.equal(listAt(s,{grupo:'RIU Punta Cana'}).items[0].code,'RIU');
+ assert.equal(listAt(s,{grupo:'no existe'}).total,0);
+ assert.throws(()=>parseGalleryFilters({grupo:['Aruba','Cancún']}),e=>status(e,400));
+});
+test('G-D03 minima retain currency, pricing unit and occupancy independently and ignore withdrawn offers',()=>{
+ const a=offer('COP'),b=offer('USD'),c=offer('PAIR'),d=offer('TRIPLE'),draft=offer('DRAFT',{status:'BORRADOR'});
+ a.variants[0].price=1500000;b.variants[0].price=400;b.variants[0].currency='USD';c.variants[0].price=1200000;c.variants[0].basis='POR_PAREJA';d.variants[0].price=1000000;d.variants[0].occupancy='TRIPLE';draft.variants[0].price=1;
+ const summary=listAt(snapshot([a,b,c,d,draft])).destinationSummaries[0];assert.equal(summary.offerCount,4);assert.equal(summary.prices.length,4);
+ assert(summary.prices.some(p=>p.moneda==='USD'&&p.valor===400));assert(summary.prices.some(p=>p.unidad==='por_pareja'&&p.valor===1200000));assert(summary.prices.some(p=>p.ocupacion_base===3&&p.valor===1000000));assert(summary.prices.some(p=>p.moneda==='COP'&&p.unidad==='por_persona'&&p.ocupacion_base===2&&p.valor===1500000));
+});
+test('G-D04 country buckets group South American destinations while Orlando and Miami remain distinct',()=>{
+ const s=snapshot([offer('EZE',{dest:'EZE',destName:'Buenos Aires'}),offer('BUE',{dest:'BUE',destName:'Argentina'}),offer('GIG',{dest:'GIG',destName:'Río de Janeiro'}),offer('MCO',{dest:'MCO',destName:'Orlando'}),offer('MIA',{dest:'MIA',destName:'Miami'})]);
+ const south=listAt(s,{categoria:'Suramérica'});assert.deepEqual(south.destinationSummaries.map(d=>d.label),['Argentina','Brasil']);assert.equal(listAt(s,{categoria:'Suramérica',grupo:'Argentina'}).total,2);
+ assert.deepEqual(listAt(s,{categoria:'Estados Unidos'}).destinationSummaries.map(d=>d.label),['Miami','Orlando']);assert.equal(listAt(s,{grupo:'Orlando'}).items[0].code,'MCO');
 });
