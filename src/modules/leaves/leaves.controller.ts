@@ -26,6 +26,8 @@ import { Modules } from 'src/common/enum/modules.enum';
 import { ValidateCompensatedLeaveDto } from './dto/validate-compensated-leave.dto';
 import { ActiveLeavesQueryDto } from './dto/active-leaves-query.dto';
 import { MarkNotTakenDto } from './dto/mark-not-taken.dto';
+import { LeaveLeaderEditGuard } from './guards/leave-leader-edit.guard';
+import { EditLeaveRequestDto } from './dto/edit-leave-request.dto';
 
 @Controller('leaves')
 @UseGuards(JwtAuthGuard, ModulePermissionGuard)
@@ -113,6 +115,17 @@ export class LeavesController {
   @RequireModule(Modules.LEAVE_MARK_NOT_TAKEN)
   revertNotTaken(@Param('id') id: string) {
     return this.leavesService.revertNotTaken(id);
+  }
+
+  @Patch(':id/edit')
+  @RequireModule(Modules.LEAVES)
+  @UseGuards(LeaveLeaderEditGuard)
+  edit(
+    @Req() req,
+    @Body() dto: EditLeaveRequestDto,
+    @CurrentUser('userId') actorId: string,
+  ) {
+    return this.leavesService.editByLeader(req.leaveRecord, dto, actorId);
   }
 
   // ========== ADMIN / RRHH ==========

@@ -30,6 +30,7 @@ import { renderLeaderCompensatedPendingEmail } from 'src/common/templates/render
 import { renderEmployeeCompensatedRejectedEmail } from 'src/common/templates/render-employee-compensated-rejected-email';
 import { renderHRCompensatedPendingEmail } from 'src/common/templates/render-hr-compensated-pending-email';
 import { MarkNotTakenDto } from './dto/mark-not-taken.dto';
+import { EditLeaveRequestDto } from './dto/edit-leave-request.dto';
 
 const VACATIONS_DAYS_PER_YEAR = 15;
 const MIN_VACATIONS_DAYS_PER_YEAR = -15;
@@ -614,6 +615,7 @@ export class LeavesService {
     userId: string,
     startDate: Date | null,
     adjustmentInput?: number,
+    excludeLeaveRequestId?: string,
   ) {
     const adjustment =
       adjustmentInput ??
@@ -689,16 +691,33 @@ export class LeavesService {
     // const accrued = Math.round(calculatedAccrued);
     const accrued = roundHalfUp(calculatedAccrued);
 
+    const approvedWhere: any = {
+      userId,
+      type: LeaveType.VACACIONES,
+      status: LeaveStatus.APPROVED,
+      notTakenAt: null,
+    };
+
+    if (excludeLeaveRequestId) {
+      approvedWhere.leaveRequestId = { not: excludeLeaveRequestId };
+    }
+
+    const pendingWhere: any = {
+      userId,
+      type: LeaveType.VACACIONES,
+      status: LeaveStatus.PENDING,
+      notTakenAt: null,
+    };
+
+    if (excludeLeaveRequestId) {
+      pendingWhere.leaveRequestId = { not: excludeLeaveRequestId };
+    }
+
     // vacaciones aprobadas
     // se consideran todas las vacaciones aprobadas
     // historicamente desde la fecha de ingreso
     const approvedAgg = await this.prisma.leaveRequest.aggregate({
-      where: {
-        userId,
-        type: LeaveType.VACACIONES,
-        status: LeaveStatus.APPROVED,
-        notTakenAt: null,
-      },
+      where: approvedWhere,
       _sum: { businessDays: true },
     });
 
@@ -709,12 +728,7 @@ export class LeavesService {
     // pero debemos reservarlas para evitar
     // que el empleado puede solicitar de mas
     const pendingAgg = await this.prisma.leaveRequest.aggregate({
-      where: {
-        userId,
-        type: LeaveType.VACACIONES,
-        status: LeaveStatus.PENDING,
-        notTakenAt: null,
-      },
+      where: pendingWhere,
       _sum: { businessDays: true },
     });
 
@@ -1325,6 +1339,233 @@ export class LeavesService {
     });
   }
 
+  public async editByLeader(
+    record: LeaveRequest,
+    dto: EditLeaveRequestDto,
+    actorId: string,
+  ) {
+    const user = await this.prisma.user.findUnique({
+      where: { userId: record.userId },
+      select: { name: true, startDate: true, vacationDaysAdjustment: true },
+    });
+
+    if (!user) {
+      throw new NotFoundException('Usuario no encontrado');
+    }
+
+    const finalType = dto.type ?? record.type;
+    const finalEscompensada =
+      finalType === LeaveType.VACACIONES
+        ? (dto.esCompensada ?? record.esCompensada ?? false)
+        : false;
+
+    let finalStartDate: Date;
+    let finalEndDate: Date;
+    let finalBusinessDays: number;
+    let finalStartTime: string | null;
+    let finalEndTime: string | null;
+
+    if (finalEscompensada) {
+      const compensatedDays = dto.compensatedDays ?? record.businessDays;
+
+      if (!compensatedDays || compensatedDays < 1) {
+        throw new BadRequestException(
+          'Debes indicar cuántos días deseas compensar',
+        );
+      }
+
+      finalBusinessDays = compensatedDays;
+
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      finalStartDate = today;
+      finalEndDate = today;
+      finalStartTime = null;
+      finalEndTime = null;
+    } else {
+      if (record.esCompensada && !dto.startDate && !dto.endDate) {
+        throw new BadRequestException(
+          'Al convertir una compensación a ausencia normal debes indicar las fechas de inicio y fin',
+        );
+      }
+
+      const startStr = dto.startDate ?? this.formatDate(record.startDate);
+      const endStr = dto.endDate ?? this.formatDate(record.endDate);
+
+      const [ys, ms, ds] = startStr.split('-').map(Number);
+      const [ye, me, de] = endStr.split('-').map(Number);
+      finalStartDate = new Date(ys, ms - 1, ds);
+      finalEndDate = new Date(ye, me - 1, de);
+      finalStartDate.setHours(0, 0, 0, 0);
+      finalEndDate.setHours(0, 0, 0, 0);
+
+      if (isNaN(finalStartDate.getTime()) || isNaN(finalEndDate.getTime())) {
+        throw new BadRequestException('Formato de fecha inválido');
+      }
+
+      if (finalEndDate < finalStartDate) {
+        throw new BadRequestException(
+          'La fecha de fin no puede ser anterior a la de inicio',
+        );
+      }
+
+      finalBusinessDays = countBusinessDays(finalStartDate, finalEndDate);
+
+      if (finalBusinessDays === 0) {
+        throw new BadRequestException(
+          'El rango seleccionado no contiene días hábiles',
+        );
+      }
+
+      const overlap = await this.prisma.leaveRequest.findFirst({
+        where: {
+          userId: record.userId,
+          leaveRequestId: { not: record.leaveRequestId },
+          status: { in: [LeaveStatus.PENDING, LeaveStatus.APPROVED] },
+          startDate: { lte: finalEndDate },
+          endDate: { gte: finalStartDate },
+        },
+      });
+
+      if (overlap) {
+        throw new BadRequestException(
+          'Ya existe otra solicitud activa que se cruza con estas fechas',
+        );
+      }
+
+      finalStartTime =
+        dto.startTime !== undefined ? dto.startTime || null : record.startTime;
+      finalEndTime =
+        dto.endTime !== undefined ? dto.endTime || null : record.endTime;
+
+      const hasHours = !!finalStartTime || !!finalEndTime;
+
+      if (hasHours) {
+        if (finalType === LeaveType.VACACIONES) {
+          throw new BadRequestException(
+            'Las vacaciones no se registran por horas',
+          );
+        }
+
+        if (!finalStartTime || !finalEndTime) {
+          throw new BadRequestException(
+            'Debes indicar hora de inicio y hora de fin',
+          );
+        }
+
+        if (finalStartTime >= finalEndTime) {
+          throw new BadRequestException(
+            'La hora de fin debe ser posterior a la hora de inicio',
+          );
+        }
+
+        if (this.formatDate(finalStartDate) !== this.formatDate(finalEndDate)) {
+          throw new BadRequestException(
+            'Una ausencia por horas debe ser en un solo día',
+          );
+        }
+      } else {
+        finalStartTime = null;
+        finalEndTime = null;
+      }
+    }
+
+    if (finalType === LeaveType.VACACIONES && !finalEscompensada) {
+      const balance = await this.calculateVacationBalance(
+        record.userId,
+        user.startDate,
+        user.vacationDaysAdjustment,
+        record.leaveRequestId,
+      );
+
+      const projectedBalance = balance.projectedAvailable - finalBusinessDays;
+
+      if (projectedBalance < MIN_VACATIONS_DAYS_PER_YEAR) {
+        throw new BadRequestException(
+          `La solicitud supera el límite permitido de ${MIN_VACATIONS_DAYS_PER_YEAR} días de vacaciones. ` +
+            `Saldo proyectado (sin esta solicitud): ${balance.projectedAvailable} días, ` +
+            `solicitud editada: ${finalBusinessDays} días.`,
+        );
+      }
+    }
+
+    const sameDate = (a: Date, b: Date) =>
+      this.formatDate(a) === this.formatDate(b);
+
+    const significantChange =
+      finalType !== record.type ||
+      finalEscompensada !== (record.esCompensada ?? false) ||
+      !sameDate(finalStartDate, record.startDate) ||
+      !sameDate(finalEndDate, record.endDate) ||
+      finalBusinessDays !== record.businessDays ||
+      finalStartTime !== record.startTime ||
+      finalEndTime !== record.endTime;
+
+    let newStatus = record.status;
+    let resetHrValidation = false;
+
+    if (significantChange) {
+      if (finalEscompensada) {
+        newStatus = LeaveStatus.PENDING_HR_VALIDATION;
+        resetHrValidation = true;
+      } else {
+        newStatus = LeaveStatus.PENDING;
+        resetHrValidation = true;
+      }
+    }
+
+    const updateData: any = {
+      type: finalType,
+      startDate: finalStartDate,
+      endDate: finalEndDate,
+      businessDays: finalBusinessDays,
+      startTime: finalStartTime,
+      endTime: finalEndTime,
+      esCompensada: finalEscompensada,
+      status: newStatus,
+    };
+
+    if (dto.reason !== undefined) updateData.reason = dto.reason;
+    if (dto.attachmentUrl !== undefined)
+      updateData.attachmentUrl = dto.attachmentUrl || null;
+
+    if (resetHrValidation) {
+      updateData.hrValidatedAt = null;
+      updateData.hrValidatedById = null;
+      updateData.hrComment = null;
+    }
+
+    const updated = await this.prisma.leaveRequest.update({
+      where: { leaveRequestId: record.leaveRequestId },
+      data: updateData,
+    });
+
+    const summary =
+      `${this.humanType(finalType)}` +
+      `${finalEscompensada ? ' (compensada)' : ''}, ` +
+      `${finalBusinessDays} día(s)` +
+      `${
+        finalEscompensada
+          ? ''
+          : ` del ${finalStartDate.toLocaleDateString('es-CO')} al ${finalEndDate.toLocaleDateString('es-CO')}`
+      }`;
+
+    await this.prisma.notification.create({
+      data: {
+        userId: record.userId,
+        title: 'Solicitud de ausencia editada por tu líder',
+        message: `Tu solicitud fue actualizada: ${summary}.`,
+        type: NotificationType.LEAVE_REQUEST_UPDATED,
+      },
+    });
+
+    if (resetHrValidation && finalEscompensada) {
+      await this.notifyHRNewCompensated(updated, user, finalBusinessDays);
+    }
+
+    return updated;
+  }
+
   private async notifyAccountantByEmail(
     record: LeaveRequest,
     updated: LeaveRequest,
@@ -1443,5 +1684,12 @@ export class LeavesService {
     };
 
     return map[type] ?? 'ausencia';
+  }
+
+  private formatDate(d: Date): string {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
   }
 }
