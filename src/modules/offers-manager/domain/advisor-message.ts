@@ -1,3 +1,4 @@
+import { isProductBulletin, productBulletinMessage } from './product-bulletin';
 import { createHash } from 'node:crypto';
 import { build } from '../../offers-query/domain/query-engine';
 import { formatOfferMessage, mealName, productCleanMessage } from './offer-message';
@@ -245,6 +246,7 @@ function circuitRates(o: any, rows: readonly Row[]) {
   });
 }
 export function formatAdvisorMessage(o: any, options: readonly Row[]): string {
+  if (isProductBulletin(o)) return productBulletinMessage(o);
   const rows = options.filter(r => Number.isFinite(r.precio.valor) && r.precio.valor > 0).map(r => {
     // Resolve the exact variant by its existing commercial ID. Matching by hotel/name alone
     // would copy a promotion to another month or to an identically named hotel option.
@@ -288,6 +290,7 @@ export function formatAdvisorMessage(o: any, options: readonly Row[]): string {
 
 /** Preview uses the same commercial option projection; it never fetches inventory or writes state. */
 export function formatAdvisorPreview(o: any, variantId: string | null = null, scope: 'all' | 'selectedVariant' = variantId ? 'selectedVariant' : 'all') {
+  if (isProductBulletin(o)) return productBulletinMessage(o);
   // Preserve explicit original-text mode and the established malformed-draft validation.
   const legacy = formatOfferMessage(o, variantId, scope);
   if (o.messageMode === 'ORIGINAL_EXCEL' || !o.variants?.length) return legacy;

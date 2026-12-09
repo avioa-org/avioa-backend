@@ -1,3 +1,4 @@
+import { isProductBulletin, publishedProductBulletin, productBulletinMessage, dailyBulletinSearch, dailyBulletinTitle } from '../../offers-manager/domain/product-bulletin';
 import { offerOccupancyBase } from '../../offers-manager/catalog/hunter-occupancy';
 import { commercialOfferTitle } from '../../offers-manager/domain/offer-titles';
 // Port of recovered pure source. Types added at the JSON boundary; no DOM/runtime execution.
@@ -128,6 +129,15 @@ function build({ payload, rows, config, revision = 0, sync = null, now = Date.no
             continue;
         if (/agotad|expirad/.test(norm(o.status)))
             continue;
+        if (isProductBulletin(o)) {
+            if (publishedProductBulletin(o)) groups.push({
+                id: 'p_' + Buffer.from(String(o.id)).toString('base64url'), tipo: 'otro', fuente: 'producto', formato: 'boletin',
+                titulo: clean(commercialOfferTitle(o)), origen: { codigo: code(o.origin) || null, nombre: cityNames[code(o.origin)] || code(o.origin) || null },
+                destino: { codigo: null, nombre: 'Varios destinos' }, incluye: [], no_incluye: [], condiciones: [], options: [], prioridad: 0,
+                mensaje_boletin: productBulletinMessage(o), actualizado_boletin: clean(o.updatedAt),
+            });
+            continue;
+        }
         const options: any = productOptions(o, today);
         for (const option of options)
             option.hotel = hotelIdentity(option.hotel, o.dest, o.destName);
@@ -172,7 +182,7 @@ function build({ payload, rows, config, revision = 0, sync = null, now = Date.no
             option.hotel = hotelIdentity(option.hotel, g.destino.codigo, g.destino.nombre);
         g.options.sort(compareOption);
     }
-    return { groups, now, revision, sync, snapshot: hash(['commercial-v1-shared-selection', revision, groups.map((g: any) => [g.id, g.options.map((o: any) => [o.id, o.precio, o.actualizado_en, o.referencia_fuente, o.seleccion, o.variante])])]).slice(0, 32) };
+    return { groups, now, revision, sync, snapshot: hash(['commercial-v1-shared-selection', revision, groups.map((g: any) => [g.id, ...(g.formato === 'boletin' ? [g.titulo, g.mensaje_boletin, g.actualizado_boletin] : []), g.options.map((o: any) => [o.id, o.precio, o.actualizado_en, o.referencia_fuente, o.seleccion, o.variante])])]).slice(0, 32) };
 }
 function compareOption(a: any, b: any): any { return Number(b.seleccion?.recomendada ?? true) - Number(a.seleccion?.recomendada ?? true) || a.precio.moneda.localeCompare(b.precio.moneda) || a.precio.unidad.localeCompare(b.precio.unidad) || a.precio.valor - b.precio.valor || String(a.fecha_salida || '').localeCompare(String(b.fecha_salida || '')) || a.id.localeCompare(b.id); }
 const allowed: any = ['q', 'origen', 'destino', 'hotel', 'fecha_desde', 'fecha_hasta', 'adultos', 'tipo', 'fuente', 'regimen', 'precio_max', 'moneda', 'unidad', 'noches', 'limit', 'cursor', 'seleccion', 'opcion'];
@@ -218,6 +228,13 @@ function filtered(model: any, q: any): any {
     for (const g of model.groups) {
         if (!matchesCity(g.origen, q.origen) || !matchesCity(g.destino, q.destino) || q.fuente && q.fuente !== g.fuente || q.tipo && q.tipo !== g.tipo)
             continue;
+        if (g.formato === 'boletin') {
+            // A bulletin cannot answer filters for a particular hotel, date or numeric rate.
+            if (['hotel', 'regimen', 'fecha_desde', 'fecha_hasta', 'adultos', 'moneda', 'unidad', 'precio_max', 'noches', 'opcion'].some(key => q[key])) continue;
+            if (q.q && !(dailyBulletinSearch(q.q) && dailyBulletinTitle(g.titulo)) && !matchesWords(g.titulo, q.q)) continue;
+            out.push(g);
+            continue;
+        }
         const options: any = g.options.filter((o: any) => {
             if (q.hotel && code(q.hotel) !== code(o.hotel.id) && !matchesWords(o.hotel.nombre, q.hotel))
                 return false;
@@ -239,9 +256,9 @@ function filtered(model: any, q: any): any {
         if (options.length)
             out.push({ ...g, options });
     }
-    return out.sort((a: any, b: any) => b.prioridad - a.prioridad || (a.fuente === b.fuente ? 0 : a.fuente === 'producto' ? -1 : 1) || compareOption(a.options[0], b.options[0]) || a.id.localeCompare(b.id));
+    return out.sort((a: any, b: any) => Number(a.formato === 'boletin') - Number(b.formato === 'boletin') || b.prioridad - a.prioridad || (a.fuente === b.fuente ? 0 : a.fuente === 'producto' ? -1 : 1) || (a.options.length && b.options.length ? compareOption(a.options[0], b.options[0]) : 0) || a.id.localeCompare(b.id));
 }
-function publicGroup(g: any, maxOptions: any = 5): any { const { options, prioridad, ...rest } = g; return { ...rest, precio_desde: options[0].precio, opciones: options.slice(0, maxOptions), total_opciones: options.length, opciones_truncadas: options.length > maxOptions, comercial: { titulo: g.titulo, mensaje_whatsapp: message(g, options.slice(0, maxOptions)) } }; }
+function publicGroup(g: any, maxOptions: any = 5): any { const { options, prioridad, mensaje_boletin, actualizado_boletin, ...rest } = g; return { ...rest, precio_desde: options[0]?.precio || null, opciones: options.slice(0, maxOptions), total_opciones: options.length, opciones_truncadas: options.length > maxOptions, comercial: { titulo: g.titulo, mensaje_whatsapp: message(g, options.slice(0, maxOptions)) } }; }
 function page(items: any, q: any, model: any, scope: any = 'ofertas'): any {
     const size: any = +(q.limit || 20), signature: any = hash([scope, Object.entries(q).filter(([k]: any) => !['cursor', 'limit'].includes(k)).sort()]);
     let offset: any = 0;
@@ -263,6 +280,7 @@ function page(items: any, q: any, model: any, scope: any = 'ofertas'): any {
     return { items: items.slice(offset, offset + size), total: items.length, next_cursor: next, snapshot: model.snapshot };
 }
 function message(g: any, options: any = g.options): any {
+    if (g.formato === 'boletin') return g.mensaje_boletin;
     if (!options.length)
         return '';
     let list: any = options;
@@ -371,9 +389,9 @@ function query(model: any, input: any = {}): any {
         if (!options?.length)
             throw new QueryError(404, 'opcion_no_encontrada', 'La opción no coincide con los filtros.');
     }
-    const other: any = groups.filter((g: any) => g.id !== chosen?.id).slice(0, 6);
+    const other: any = groups.filter((g: any) => g.id !== chosen?.id && g.formato !== 'boletin').slice(0, 6);
     const visibleGroups: any = q.opcion ? groups.map((g: any) => g.id === chosen?.id ? { ...g, options } : g) : groups;
-    const msg: any = chosen ? message(chosen, options) + (other.length ? '\n\n🎁 *Otras ofertas:*\n' + other.map(alternativeLine).join('\n') : '') : 'No hay ofertas para estos criterios.';
+    const msg: any = chosen ? message(chosen, options) + (other.length && chosen.formato !== 'boletin' ? '\n\n🎁 *Otras ofertas:*\n' + other.map(alternativeLine).join('\n') : '') : 'No hay ofertas para estos criterios.';
     return { ...page(visibleGroups.map((g: any) => publicGroup(g, g.id === chosen?.id ? 50 : 5)), q, model), seleccionada: chosen?.id || null, mensaje_whatsapp: msg, metadatos: { revision: model.revision, seleccion_tarifa: 'ultima_captura_comparable_y_cancelacion', ventana_cazador_horas: 72, consultado_en: (new Date(model.now) as any).toISOString(), ultima_sincronizacion: model.sync?.lastSuccessAt || null, fechas_sin_anio: 'conservadas_sin_inferir; excluidas_de_filtros_ISO', ocupacion: 'solo_base_comprobada; no_se_recalcula_precio' } };
 }
 function detail(model: any, id: any, input: any = {}, section: any = 'detalle'): any {
@@ -381,7 +399,7 @@ function detail(model: any, id: any, input: any = {}, section: any = 'detalle'):
     if (!g)
         throw new QueryError(404, 'oferta_no_encontrada', 'Oferta inexistente o fuera de vigencia.');
     const options: any = q.opcion ? g.options.filter((o: any) => o.id === q.opcion) : g.options;
-    if (!options.length)
+    if (!options.length && g.formato !== 'boletin')
         throw new QueryError(404, 'opcion_no_encontrada', 'Opción inexistente.');
     if (section === 'mensaje')
         return { id: g.id, mensaje_whatsapp: message(g, options), snapshot: model.snapshot };
