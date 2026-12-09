@@ -1947,9 +1947,9 @@ model TransferWhatsAppDelivery {
   @@map("transfer_whatsapp_deliveries")
 }
 
-// ─────────────────────────────────────────────────────
+
 // TARIFAS Y PLANES (Migrado de Drive a BD)
-// ─────────────────────────────────────────────────────
+
 
 model CommercialRateTable {
   id        String              @id @default(uuid())
@@ -2115,4 +2115,71 @@ model MedellinAppointmentSettings {
   updatedAt   DateTime @updatedAt @map("updated_at")
 
   @@map("medellin_appointment_settings")
+}
+
+
+// DIRECTORIO AVIOA
+
+
+model DirectorioProvider {
+  id                   String   @id @default(uuid()) @map("id")
+  company              String
+  nit                  String   @default("")
+  country              String   @default("Por confirmar")
+  category             String   @default("Operador")
+  destinations         String   @default("")
+  
+  // Contacto principal
+  contact              String   @default("")
+  role                 String   @default("")
+  email                String   @default("")
+  phone                String   @default("")
+  whatsapp             String   @default("")
+  website              String   @default("")
+  
+  // Contacto de emergencia
+  emergencyEmail       String   @default("") @map("emergency_email")
+  emergencyPhone       String   @default("") @map("emergency_phone")
+  emergencyWhatsapp    String   @default("") @map("emergency_whatsapp")
+  emergencyAdditional  String   @default("") @map("emergency_additional")
+  
+  // Comercial y Estado
+  connectivity         String   @default("")
+  commercialConditions String   @default("") @map("commercial_conditions")
+  tc                   String   @default("Por evaluar")
+  status               String   @default("En proceso")
+  priority             String   @default("Media")
+  
+  // Términos
+  paymentMethods       String   @default("") @map("payment_methods")
+  creditAvailable      String   @default("Por confirmar") @map("credit_available")
+  creditAmount         String   @default("") @map("credit_amount")
+  
+  // Seguimiento
+  nextAction           String   @default("") @map("next_action")
+  nextActionDate       String   @default("") @map("next_action_date")
+  notes                String   @default("")
+  activityLog          String   @default("") @map("activity_log")
+  address              String   @default("")
+  
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
+
+  attachments          DirectorioProviderAttachment[]
+
+  @@map("directorio_providers")
+}
+
+model DirectorioProviderAttachment {
+  id           String   @id @default(uuid())
+  providerId   String   @map("provider_id")
+  fileName     String   @map("file_name")
+  contentType  String   @map("content_type")
+  size         Int
+  url          String   // Aquí guardaremos la URL de Cloudinary o S3
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  provider     DirectorioProvider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+
+  @@map("directorio_provider_attachments")
 }
