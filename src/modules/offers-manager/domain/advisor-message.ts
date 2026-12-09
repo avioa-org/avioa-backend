@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { build } from '../../offers-query/domain/query-engine';
 import { formatOfferMessage, mealName, productCleanMessage } from './offer-message';
+import { commercialOfferTitle } from './offer-titles';
 
 /** Customer copy for the employee portal. Public API messages and saved offers stay unchanged. */
 type Row = {
@@ -75,7 +76,7 @@ function sameRate(r: Row) {
   return JSON.stringify([r.dias, r.noches, r.hotel, r.habitacion, r.regimen, r.variante, r.precio, r.promociones, r.promotionRecords]);
 }
 function baseTitle(o: any) {
-  return text(o.title || o.destName || o.dest).replace(/\s*\(Respuesta principal para este destino\)/gi, '').split('\n')[0]
+  return commercialOfferTitle(o).replace(/\s*\(Respuesta principal para este destino\)/gi, '').split('\n')[0]
     .replace(/\s+\d+\s*d[ií]as?\b[\s\S]*$/i, '').replace(/\s+desde\s+(?:Medell[ií]n|Bogot[aá]|Cali)\s*$/i, '').trim();
 }
 function publicSources(o: any): string[] {
