@@ -1,3 +1,4 @@
+import { productBulletinMessage, dailyBulletinSearch, dailyBulletinTitle } from '../domain/product-bulletin';
 import { build } from '../../offers-query/domain/query-engine';
 import { formatAdvisorMessage } from '../domain/advisor-message';
 import type { OffersWorkspaceSnapshot } from '../types/offers-manager.native.types';
@@ -236,6 +237,7 @@ type Option = {
 };
 type Group = {
   prioridad?: number;
+  formato?: 'boletin';
   id: string;
   fuente: 'producto';
   titulo: string;
@@ -525,6 +527,14 @@ function filterOptions(g: Group, o: RecordOffer, q: GalleryFilters, includeGroup
   );
 }
 
+function bulletinMatchesGallery(g: Group, o: RecordOffer, q: GalleryFilters) {
+  return g.formato === 'boletin' && (!q.categoria || q.categoria === 'Otros') &&
+    cityMatches(g.origen, q.origen) && cityMatches(g.destino, q.destino) &&
+    (!q.tipo || q.tipo === 'otro') && !q.grupo && !q.regimen &&
+    (!q.search || (dailyBulletinSearch(q.search) && dailyBulletinTitle(g.titulo)) ||
+      norm(q.search).split(' ').every(word => norm(g.titulo + ' ' + productBulletinMessage(o)).includes(word)));
+}
+
 function destinationSummaries(entries: { group: Group; options: Option[] }[]) {
   const buckets = new Map<string, { label: string; offers: Set<string>; options: Option[] }>();
   for (const { group, options } of entries) for (const option of options) {
@@ -573,7 +583,8 @@ function summary(
     id: g.id,
     code: o.id,
     title: g.titulo,
-    description: short(str(o.description).trim(), 480),
+    ...(g.formato === 'boletin' ? { format: 'boletin' as const } : {}),
+    description: short(g.formato === 'boletin' ? productBulletinMessage(o) : str(o.description).trim(), 480),
     category: galleryCategory(g.destino),
     highlighted: (g.prioridad || 0) > 0,
     priority: g.prioridad || 0,
@@ -615,7 +626,7 @@ function compareSummary(
 ) {
   const byTitle = () =>
     a.title.localeCompare(b.title, 'es') || a.id.localeCompare(b.id);
-  if (order === 'relevancia') return b.priority - a.priority || byTitle();
+  if (order === 'relevancia') return Number(b.format === 'boletin' && dailyBulletinTitle(b.title)) - Number(a.format === 'boletin' && dailyBulletinTitle(a.title)) || b.priority - a.priority || byTitle();
   if (order === 'nombre') return byTitle();
   if (order === 'salida')
     return (
@@ -667,7 +678,7 @@ export function listProductGallery(
     .flatMap((g) => {
       const o = byId.get(g.id)!;
       const options = filterOptions(g, o, q);
-      return options.length ? [summary(g, o, options, hotels)] : [];
+      return options.length || bulletinMatchesGallery(g, o, q) ? [summary(g, o, options, hotels)] : [];
     })
     .sort((a, b) => compareSummary(a, b, q.orden));
   const pageCount = Math.ceil(rows.length / q.limit),
@@ -722,7 +733,8 @@ export function readProductGallery(
     id: g.id,
     code: o.id,
     title: g.titulo,
-    description: str(o.description),
+    ...(g.formato === 'boletin' ? { format: 'boletin' as const } : {}),
+    description: g.formato === 'boletin' ? '' : str(o.description),
     revision: snapshot.revision,
     dates: galleryDates(g.options),
     message,
