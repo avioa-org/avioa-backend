@@ -42,6 +42,7 @@ import { OffersManagerModule } from './modules/offers-manager/offers-manager.mod
 import { CommercialRatesModule } from './modules/commercial/rates/commercial-rates.module';
 import { OffersRuntimeModule } from './infrastructure/offers-runtime/offers-runtime.module';
 import { MedellinAppointmentsModule } from './modules/medellin-appointments/medellin-appointments.module';
+import { DirectorioModule } from './modules/directorio/directorio.module';
 
 @Module({
   imports: [
@@ -94,6 +95,7 @@ import { MedellinAppointmentsModule } from './modules/medellin-appointments/mede
     OffersManagerModule,
     OffersRuntimeModule,
     MedellinAppointmentsModule,
+    DirectorioModule,
   ],
   controllers: [],
   providers: [
