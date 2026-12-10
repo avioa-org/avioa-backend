@@ -10,7 +10,7 @@ import { AiQuoteService } from './ai-quote/domain/ai-quote.service';
 import { AiQuoteRequestDto } from './ai-quote/domain/ai-quote-request.dto';
 import { CommercialEmailService } from './email/commercial-email.service';
 import { GoogleSheetClient } from '../flight-blockings/google-sheet.client';
-import { Get, Query, BadRequestException  } from "@nestjs/common";
+import { Get, Query, BadRequestException } from '@nestjs/common';
 
 @Controller('commercial')
 @UseGuards(JwtAuthGuard, ModulePermissionGuard)
@@ -26,7 +26,12 @@ export class CommercialAiController {
     @Body() body: AiQuoteRequestDto,
     @CurrentUser('userId') userId: string,
   ) {
-    return this.aiQuote.quote(userId, body.requestId, body.threadId, body.message);
+    return this.aiQuote.quote(
+      userId,
+      body.requestId,
+      body.threadId,
+      body.message,
+    );
   }
 
   @Post('email')
@@ -34,20 +39,21 @@ export class CommercialAiController {
     @Body() body: AiQuoteRequestDto,
     @CurrentUser('userId') userId: string,
   ) {
-    return this.emailService.generateEmail(userId, body.threadId, body.requestId, body.message);
+    return this.emailService.generateEmail(
+      userId,
+      body.threadId,
+      body.requestId,
+      body.message,
+    );
   }
 
-    @Get('offers/raw')
-  async getRawOffers(
-    @Query('gid') gid: string,
-    @Query('range') range: string,
-  ) {
-    if (!gid || !range) throw new BadRequestException('Faltan parámetros gid y range');
-    
+  @Get('offers/raw')
+  async getRawOffers(@Query('gid') gid: string, @Query('range') range: string) {
+    if (!gid || !range)
+      throw new BadRequestException('Faltan parámetros gid y range');
+
     // El backend lee el Excel usando la cuenta de servicio (la llave privada)
     const rows = await this.google.readAuthenticated(Number(gid), range);
     return { rows };
   }
-
-  
 }

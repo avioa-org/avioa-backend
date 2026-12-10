@@ -167,4 +167,10 @@ export class LeavesController {
   cancel(@Param('id') id: string, @CurrentUser('userId') userId: string) {
     return this.leavesService.cancel(id, userId);
   }
+
+  @Delete(':id/delete')
+  @RequireModule(Modules.DELETE_LEAVE)
+  deleteLeave(@Param('id') id: string) {
+    return this.leavesService.deleteLeave(id);
+  }
 }
