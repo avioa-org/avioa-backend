@@ -21,7 +21,7 @@
 //     @Query('source') source: string, // ej: 'baja2026'
 //   ) {
 //     if (!file) throw new BadRequestException('Sube un archivo Excel.');
-    
+
 //     // Llamamos al método que hace el parseo y guarda en Prisma
 //     return this.service.importFromExcel(file.buffer, source);
 //   }
