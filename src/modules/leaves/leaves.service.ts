@@ -330,6 +330,20 @@ export class LeavesService {
     return leave;
   }
 
+  public async deleteLeave(id: string) {
+    const leave = await this.prisma.leaveRequest.findUnique({
+      where: { leaveRequestId: id },
+    });
+
+    if (!leave) {
+      throw new NotFoundException('Ausencia no encontrada');
+    }
+
+    return await this.prisma.leaveRequest.delete({
+      where: { leaveRequestId: id },
+    });
+  }
+
   private toLeaveResponse(
     leave: LeaveRequest & {
       hrValidatedBy?: { name: string } | null;
