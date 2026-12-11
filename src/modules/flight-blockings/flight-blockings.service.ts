@@ -489,6 +489,7 @@ export class FlightBlockingsService {
               data: {
                 ...row,
                 source: 'manual',
+                drive: Prisma.DbNull,
                 updatedBy: by,
                 deletedAt: null, 
                 revision: { increment: 1 },
