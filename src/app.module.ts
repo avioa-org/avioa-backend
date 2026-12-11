@@ -43,6 +43,7 @@ import { CommercialRatesModule } from './modules/commercial/rates/commercial-rat
 import { OffersRuntimeModule } from './infrastructure/offers-runtime/offers-runtime.module';
 import { MedellinAppointmentsModule } from './modules/medellin-appointments/medellin-appointments.module';
 import { DirectorioModule } from './modules/directorio/directorio.module';
+import { GoogleCalendarModule } from './modules/google-calendar/google-calendar.module';
 
 @Module({
   imports: [
@@ -96,6 +97,7 @@ import { DirectorioModule } from './modules/directorio/directorio.module';
     OffersRuntimeModule,
     MedellinAppointmentsModule,
     DirectorioModule,
+    GoogleCalendarModule,
   ],
   controllers: [],
   providers: [

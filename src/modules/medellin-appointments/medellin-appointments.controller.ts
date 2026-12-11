@@ -21,6 +21,7 @@ import { MedellinAppointmentsService } from './medellin-appointments.service';
 import { CreateAppointmentDto } from './dto/create-appointment.dto';
 import { UpdateAppointmentDto } from './dto/update-appointment.dto';
 import { UpdateStatusDto } from './dto/update-status.dto';
+import { EmailService } from 'src/infrastructure/email/email.infra';
 
 function toActor(user: ICurrentUser) {
   const perms = (user.modulePermissions ?? []).filter((p) => p.canAccess);
@@ -36,7 +37,7 @@ function toActor(user: ICurrentUser) {
 @Controller('medellin-appointments')
 @UseGuards(JwtAuthGuard)
 export class MedellinAppointmentsController {
-  constructor(private readonly service: MedellinAppointmentsService) {}
+  constructor(private readonly service: MedellinAppointmentsService, private readonly emailService: EmailService) {}
 
   @Patch('settings')
   updateSettings(@Body() body: any) {
@@ -74,4 +75,15 @@ export class MedellinAppointmentsController {
   ) {
     return this.service.updateStatus(toActor(user), id, dto);
   }
+
+ @Get('test-email')
+  async testEmail() {
+    await this.emailService.send(
+      'apoyotecnologia02@gmail.com', // El correo de prueba
+      'Prueba de Correo desde Medellín',
+      '<h1>¡El correo funciona!</h1><p>Este es un mensaje de prueba.</p>'
+    );
+    return { ok: true, message: 'Correo enviado' };
+  }
 }
+
