@@ -434,43 +434,30 @@ export class FlightBlockingsService {
         for (const row of rows) {
           const id = p.action === 'saveBlock' ? p.id : undefined;
 
-          const existingRecord = id
-            ? await tx.flightBlocking.findUnique({ where: { id } })
-            : await tx.flightBlocking.findUnique({
-                where: {
-                  code_departDate: {
-                    code: row.code,
-                    departDate: row.departDate,
-                  },
-                },
-              });
-
+        
           const duplicate = await tx.flightBlocking.findUnique({
             where: {
               code_departDate: { code: row.code, departDate: row.departDate },
             },
           });
 
+       
           if (duplicate && duplicate.id !== id) {
             if (duplicate.deletedAt) {
+              
+              if (id) {
+                
+                await tx.flightBlocking.update({
+                  where: { id },
+                  data: { deletedAt: new Date(), updatedBy: by },
+                });
+              }
               await tx.flightBlocking.update({
                 where: { id: duplicate.id },
                 data: {
-                  code: row.code,
-                  title: row.title,
-                  departDate: row.departDate,
-                  returnDate: row.returnDate,
-                  departTime: row.departTime,
-                  returnTime: row.returnTime,
-                  origin: row.origin,
-                  destination: row.destination,
-                  flight: row.flight,
-                  capacity: row.capacity,
-                  notes: row.notes,
-                  aliases: row.aliases,
-                  source: 'manual',
-                  updatedBy: by,
+                  ...row,
                   deletedAt: null,
+                  updatedBy: by,
                   revision: { increment: 1 },
                 },
               });
@@ -482,34 +469,30 @@ export class FlightBlockingsService {
                 duplicate.id,
               );
               continue;
-            }
-
-            throw new ConflictException(
-              `Ya existe un bloqueo activo con código "${row.code}" en la fecha ${row.departDate}.`,
-            );
-          }
-
-          const isRestoring = existingRecord && existingRecord.deletedAt;
-
-          if (existingRecord) {
-            if (
-              p.action === 'saveBlock' &&
-              existingRecord.revision !== p.revision
-            ) {
+            } else {
+         
               throw new ConflictException(
-                'El bloqueo cambió. Actualiza antes de guardar.',
+                `Ya existe un bloqueo activo con código "${row.code}" en la fecha ${row.departDate}.`,
               );
             }
+          }
 
+       
+          const existingRecord = id
+            ? await tx.flightBlocking.findUnique({ where: { id } })
+            : null;
+
+          if (existingRecord) {
+            
             await tx.flightBlocking.update({
               where: { id: existingRecord.id },
               data: {
                 ...row,
                 source: 'manual',
                 updatedBy: by,
-                deletedAt: null,
+                deletedAt: null, 
                 revision: { increment: 1 },
-                // si cambió de fecha o capacidad, reseteamos pagos/nombres
+           
                 ...(existingRecord.departDate !== row.departDate ||
                 existingRecord.capacity !== row.capacity
                   ? {
@@ -524,7 +507,7 @@ export class FlightBlockingsService {
             });
             await this.event(
               tx,
-              isRestoring ? 'restore_block' : 'edit_block',
+              'edit_block',
               {
                 data: row,
                 reopened: existingRecord.departDate !== row.departDate,
@@ -533,6 +516,7 @@ export class FlightBlockingsService {
               existingRecord.id,
             );
           } else {
+         
             const created = await tx.flightBlocking.create({
               data: {
                 ...(id ? { id } : {}),
