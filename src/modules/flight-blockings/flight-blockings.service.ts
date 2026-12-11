@@ -433,59 +433,116 @@ export class FlightBlockingsService {
         }
         for (const row of rows) {
           const id = p.action === 'saveBlock' ? p.id : undefined;
-          const old = id
-            ? board.blocks.find((block) => block.id === id)
-            : undefined;
-          if (
-            p.action === 'saveBlock' &&
-            ((old && p.revision !== old.revision) ||
-              (!old && p.revision !== undefined))
-          )
-            throw new ConflictException(
-              'El bloqueo cambió. Actualiza antes de guardar.',
-            );
+
+          const existingRecord = id
+            ? await tx.flightBlocking.findUnique({ where: { id } })
+            : await tx.flightBlocking.findUnique({
+                where: {
+                  code_departDate: {
+                    code: row.code,
+                    departDate: row.departDate,
+                  },
+                },
+              });
+
           const duplicate = await tx.flightBlocking.findUnique({
             where: {
               code_departDate: { code: row.code, departDate: row.departDate },
             },
           });
-          if (duplicate && duplicate.id !== id)
-            throw new ConflictException(
-              'Ya existe ese código en la fecha seleccionada.',
-            );
-          const reopened =
-            !!old &&
-            (old.departDate !== row.departDate ||
-              old.capacity !== row.capacity);
-          const data = {
-            ...row,
-            source: 'manual',
-            updatedBy: by,
-            ...(reopened
-              ? {
-                  paidAt: null,
-                  paidBy: null,
-                  namesAt: null,
-                  namesBy: null,
-                  namesSignature: null,
-                }
-              : {}),
-          };
-          const saved = old
-            ? await tx.flightBlocking.update({
-                where: { id: old.id },
-                data: { ...data, revision: { increment: 1 } },
-              })
-            : await tx.flightBlocking.create({
-                data: { ...(id ? { id } : {}), ...data },
+
+          if (duplicate && duplicate.id !== id) {
+            if (duplicate.deletedAt) {
+              await tx.flightBlocking.update({
+                where: { id: duplicate.id },
+                data: {
+                  code: row.code,
+                  title: row.title,
+                  departDate: row.departDate,
+                  returnDate: row.returnDate,
+                  departTime: row.departTime,
+                  returnTime: row.returnTime,
+                  origin: row.origin,
+                  destination: row.destination,
+                  flight: row.flight,
+                  capacity: row.capacity,
+                  notes: row.notes,
+                  aliases: row.aliases,
+                  source: 'manual',
+                  updatedBy: by,
+                  deletedAt: null,
+                  revision: { increment: 1 },
+                },
               });
-          await this.event(
-            tx,
-            old ? 'edit_block' : 'create_block',
-            { data: row, reopened },
-            by,
-            saved.id,
-          );
+              await this.event(
+                tx,
+                'restore_block',
+                { data: row },
+                by,
+                duplicate.id,
+              );
+              continue;
+            }
+
+            throw new ConflictException(
+              `Ya existe un bloqueo activo con código "${row.code}" en la fecha ${row.departDate}.`,
+            );
+          }
+
+          const isRestoring = existingRecord && existingRecord.deletedAt;
+
+          if (existingRecord) {
+            if (
+              p.action === 'saveBlock' &&
+              existingRecord.revision !== p.revision
+            ) {
+              throw new ConflictException(
+                'El bloqueo cambió. Actualiza antes de guardar.',
+              );
+            }
+
+            await tx.flightBlocking.update({
+              where: { id: existingRecord.id },
+              data: {
+                ...row,
+                source: 'manual',
+                updatedBy: by,
+                deletedAt: null,
+                revision: { increment: 1 },
+                // si cambió de fecha o capacidad, reseteamos pagos/nombres
+                ...(existingRecord.departDate !== row.departDate ||
+                existingRecord.capacity !== row.capacity
+                  ? {
+                      paidAt: null,
+                      paidBy: null,
+                      namesAt: null,
+                      namesBy: null,
+                      namesSignature: null,
+                    }
+                  : {}),
+              },
+            });
+            await this.event(
+              tx,
+              isRestoring ? 'restore_block' : 'edit_block',
+              {
+                data: row,
+                reopened: existingRecord.departDate !== row.departDate,
+              },
+              by,
+              existingRecord.id,
+            );
+          } else {
+            const created = await tx.flightBlocking.create({
+              data: {
+                ...(id ? { id } : {}),
+                ...row,
+                source: 'manual',
+                updatedBy: by,
+              },
+            });
+            await this.event(tx, 'create_block', { data: row }, by, created.id);
+          }
         }
       } else if (p.action === 'adjustDriveInventory') {
         const block = requireBlock(p.blockId);
@@ -770,18 +827,18 @@ export class FlightBlockingsService {
       } else if (p.action === 'deleteReservations') {
         // 👇 LÓGICA PARA ELIMINAR (CANCELAR) RESERVAS SELECCIONADAS
         const servicesToDelete = await tx.flightBlockingService.findMany({
-          where: { id: { in: p.serviceIds } }
+          where: { id: { in: p.serviceIds } },
         });
 
         for (const service of servicesToDelete) {
           const source = service.data as unknown as FlightSource;
-          
+
           await tx.flightBlockingService.update({
             where: { id: service.id },
             data: {
               deletedAt: new Date(),
-              data: json({ ...source, status: 'CANCELLED' })
-            }
+              data: json({ ...source, status: 'CANCELLED' }),
+            },
           });
 
           await this.event(
@@ -790,7 +847,7 @@ export class FlightBlockingsService {
             { avi: service.avi },
             by,
             null,
-            service.id
+            service.id,
           );
         }
       } else if (p.action === 'complete' || p.action === 'reopen') {
@@ -1004,7 +1061,7 @@ export class FlightBlockingsService {
 
       const parseTime = (str: string) => {
         if (!str) return '';
-        const clean = str.trim().replace(/\s+/, ':'); 
+        const clean = str.trim().replace(/\s+/, ':');
         const match = clean.match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
         if (match) {
           let hour = parseInt(match[1]);
