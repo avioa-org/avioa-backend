@@ -77,6 +77,10 @@ const envSchema = z.object({
   TC_DEPARTURE_FROM: z.string().optional(),
   TC_MAX_PAGES: z.string().optional(),
   FLIGHT_BLOCKINGS_INTEGRATION_AT: z.string().optional(),
+  MEDELLIN_CALENDAR_SECRET: z.string().min(1),
+  GOOGLE_CALENDAR_CLIENT_ID: z.string().min(1),
+  GOOGLE_CALENDAR_CLIENT_SECRET: z.string().min(1),
+  GOOGLE_CALENDAR_REDIRECT_URI: z.string().min(1),
 });
 
 let envs: z.infer<typeof envSchema>;

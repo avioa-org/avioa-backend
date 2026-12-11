@@ -2176,3 +2176,13 @@ model DirectorioProviderAttachment {
 
   @@map("directorio_provider_attachments")
 }
+
+
+model MedellinCalendarAuth {
+  id             Int      @id @default(1)
+  refreshToken   String   @map("refresh_token")
+  connectedEmail String   @map("connected_email")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  @@map("medellin_calendar_auth")
+}
