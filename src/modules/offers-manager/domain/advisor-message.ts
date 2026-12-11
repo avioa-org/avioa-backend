@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { build } from '../../offers-query/domain/query-engine';
 import { formatOfferMessage, mealName, productCleanMessage } from './offer-message';
 import { commercialOfferTitle } from './offer-titles';
+import { promotionUsesChildFields } from './promotion-conditions';
 
 /** Customer copy for the employee portal. Public API messages and saved offers stay unchanged. */
 type Row = {
@@ -155,10 +156,12 @@ function promotionText(o: any, r: Row) {
   return unique(applicable.map(p => {
     const title = cleanPublic(p.titulo), parts = [title];
     const original = p.original;
-    if (original?.minAdults != null) parts.push(`Requiere mínimo ${original.minAdults} adultos`);
-    if (original?.maxChildren != null && !/\b\d+\s+ni[nñ]os?/i.test(title)) parts.push(`Hasta ${original.maxChildren} niños`);
-    if (original?.maxAge != null && !/\b\d+\s+a[nñ]os?/i.test(title)) parts.push(`Hasta ${original.maxAge} años`);
-    if (original?.childFlightFrom != null) parts.push('Vuelo de niño desde ' + (original.childFlightCurrency ? money(original.childFlightFrom, original.childFlightCurrency) : new Intl.NumberFormat('es-CO').format(original.childFlightFrom) + ' (moneda por confirmar)'));
+    if (typeof original?.minAdults === 'number' && Number.isFinite(original.minAdults) && original.minAdults > 0) parts.push(`Requiere mínimo ${original.minAdults} adultos`);
+    if (original && promotionUsesChildFields(original)) {
+      if (typeof original.maxChildren === 'number' && Number.isFinite(original.maxChildren) && original.maxChildren > 0 && !/\b\d+\s+ni[nñ]os?/i.test(title)) parts.push(`Hasta ${original.maxChildren} niños`);
+      if (typeof original.maxAge === 'number' && Number.isFinite(original.maxAge) && original.maxAge > 0 && !/\b\d+\s+a[nñ]os?/i.test(title)) parts.push(`Hasta ${original.maxAge} años`);
+      if (typeof original.childFlightFrom === 'number' && Number.isFinite(original.childFlightFrom) && original.childFlightFrom >= 0) parts.push('Vuelo de niño desde ' + (original.childFlightCurrency ? money(original.childFlightFrom, original.childFlightCurrency) : new Intl.NumberFormat('es-CO').format(original.childFlightFrom) + ' (moneda por confirmar)'));
+    }
     const note = cleanPublic(text(p.detalle));
     if (note && norm(note) !== norm(title)) parts.push(note);
     return unique(parts.filter(Boolean)).join(' — ');

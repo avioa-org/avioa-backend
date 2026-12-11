@@ -3,6 +3,49 @@ import { readProductGallery } from '../../src/modules/offers-manager/gallery/pro
 import { build, detail } from '../../src/modules/offers-query/domain/query-engine';
 import { offer, workspace, now } from './fixtures';
 
+describe('Promotion kinds do not inherit unrelated child conditions', () => {
+  for (const kind of ['NOCHE_GRATIS', 'DESCUENTO', 'OTRO']) {
+    for (const stale of [{ maxChildren: 0, maxAge: 0, childFlightFrom: 0 }, { maxChildren: 2, maxAge: 12, childFlightFrom: 250000 }]) {
+      it(`${kind} ignores stale child values ${JSON.stringify(stale)} in preview and customer gallery`, () => {
+        const o = multiple();
+        o.variants.forEach((v: any) => { v.notes = ''; });
+        o.promos = [{ id: 'general-promotion', kind, title: 'Cuarta noche gratis', variantIds: ['ene-hr'], minAdults: 2, notes: 'Aplica solo a las salidas seleccionadas.', ...stale }];
+        const before = JSON.stringify(o);
+        const message = copy(o);
+        expect(message).toContain('Cuarta noche gratis');
+        expect(message).toContain('Aplica solo a las salidas seleccionadas.');
+        expect(message).toContain('Requiere mínimo 2 adultos');
+        expect(message).not.toMatch(/Hasta \d+ niños|Hasta \d+ años|Vuelo de niño/);
+        expect(formatAdvisorPreview(o, 'ene-hr', 'selectedVariant')).not.toMatch(/Hasta \d+ niños|Hasta \d+ años|Vuelo de niño/);
+        expect(formatAdvisorPreview(o, 'oct-hr', 'selectedVariant')).not.toContain('Cuarta noche gratis');
+        const snapshot: any = { revision: 1, payload: workspace([o]), updatedAt: '2026-12-11' };
+        const id = 'p_' + Buffer.from(o.id).toString('base64url');
+        const galleryMessage = readProductGallery(snapshot, id, {}, now).message;
+        expect(galleryMessage).toContain('Cuarta noche gratis');
+        expect(galleryMessage).not.toMatch(/Hasta \d+ niños|Hasta \d+ años|Vuelo de niño/);
+        expect(JSON.stringify(o)).toBe(before);
+      });
+    }
+  }
+  it('keeps valid child benefits and their exact variant association', () => {
+    const o = multiple();
+    o.variants.forEach((v: any) => { v.notes = ''; });
+    o.promos = [{ id: 'children', kind: 'ALOJAMIENTO_GRATIS', title: 'Niños gratis', variantIds: ['ene-hr'], maxChildren: 2, maxAge: 12, minAdults: 2, childFlightFrom: 250000, childFlightCurrency: 'COP', notes: 'Solo alojamiento.' }];
+    const message = formatAdvisorPreview(o, 'ene-hr', 'selectedVariant');
+    expect(message).toContain('Hasta 2 niños');
+    expect(message).toContain('Hasta 12 años');
+    expect(message).toContain('Vuelo de niño desde');
+    expect(message).toContain('Solo alojamiento.');
+    expect(formatAdvisorPreview(o, 'oct-hr', 'selectedVariant')).not.toContain('Niños gratis');
+  });
+  it('does not advertise zero children, zero age or zero minimum adults', () => {
+    const o = multiple();
+    o.variants.forEach((v: any) => { v.notes = ''; });
+    o.promos = [{ id: 'incomplete', kind: 'ALOJAMIENTO_GRATIS', title: 'Beneficio por confirmar', variantIds: ['ene-hr'], maxChildren: 0, maxAge: 0, minAdults: 0, notes: '' }];
+    expect(copy(o)).not.toMatch(/Hasta 0 niños|Hasta 0 años|mínimo 0 adultos/);
+  });
+});
+
 const settings = { hotels: [], services: { transferGroups: [], domesticDestinations: [] } };
 const model = (o: any) => build({ payload: workspace([o]), rows: [], config: settings, now });
 const rows = (o: any) => model(o).groups[0].options;
