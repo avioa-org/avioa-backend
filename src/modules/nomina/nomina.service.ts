@@ -599,8 +599,8 @@ export class NominaService {
   private buildRangoFechas(desde?: string, hasta?: string) {
     if (!desde && !hasta) return null;
     return {
-      gte: desde ? new Date(`${desde}T00:00:00`) : undefined,
-      lte: hasta ? new Date(`${hasta}T23:59:59.999`) : undefined,
+      gte: desde ? new Date(`${desde}T00:00:00.000Z`) : undefined,
+      lte: hasta ? new Date(`${hasta}T23:59:59.999Z`) : undefined,
     };
   }
 
