@@ -228,13 +228,7 @@ export function summarizeBlocks(
       inventoryIssues,
       unresolved,
       reservations: groups.size,
-      available: inventoryUnresolved
-        ? null
-        : movement
-          ? movement.available
-          : b.capacity === null
-            ? null
-            : b.capacity - sold,
+      available: b.capacity === null ? null : b.capacity - sold,
       oversold: movement
         ? movement.available !== null && movement.available < 0
         : b.capacity !== null && sold > b.capacity,
