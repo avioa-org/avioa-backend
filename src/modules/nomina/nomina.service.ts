@@ -265,10 +265,13 @@ export class NominaService {
     }
 
     const periodoLiquidado = `${desde}_${hasta}`;
+    const fechaDesde = new Date(`${desde}T00:00:00.000Z`);
+    const fechaHasta = new Date(`${hasta}T00:00:00.000Z`);
 
     return this.prisma.overtimeRequest.findMany({
       where: {
         status: OvertimeStatus.APPROVED,
+        date: { gte: fechaDesde, lte: fechaHasta },
         OR: [
           {
             liquidado: false,
