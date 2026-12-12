@@ -489,7 +489,7 @@ export class FlightBlockingsService {
               data: {
                 ...row,
                 source: 'manual',
-                drive: Prisma.DbNull,
+                drive: row.drive ? json(row.drive) : undefined, 
                 updatedBy: by,
                 deletedAt: null, 
                 revision: { increment: 1 },
