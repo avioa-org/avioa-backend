@@ -39,9 +39,23 @@ export class DirectorioController {
   }
 
   @Post(':id/activity')
-  @RequireModule(Modules.AVIOA_DIRECTORY)
+  @RequireModule(Modules.DIRECTORY)
   @RequireAction('update')
   addActivity(@Param('id') id: string, @Body('text') text: string) {
     return this.service.addActivity(id, text);
+  }
+
+  @Get(':id/credentials')
+  @RequireModule(Modules.DIRECTORY)
+  @RequireAction('password')
+  getCredentials(@Param('id') id: string) {
+    return this.service.getCredentials(id);
+  }
+
+  @Patch(':id/credentials')
+  @RequireModule(Modules.DIRECTORY)
+  @RequireAction('update')
+  updateCredentials(@Param('id') id: string, @Body() body: any) {
+    return this.service.updateCredentials(id, body);
   }
 }

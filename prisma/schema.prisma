@@ -2125,6 +2125,7 @@ model DirectorioProvider {
   country              String   @default("Por confirmar")
   category             String   @default("Operador")
   destinations         String   @default("")
+  credentials String? @db.Text // JSON cifrado: {portalUrl, email, password}
   
   // Contacto principal
   contact              String   @default("")
