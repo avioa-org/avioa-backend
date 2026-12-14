@@ -2,7 +2,12 @@ import { Injectable, Logger, BadRequestException } from '@nestjs/common';
 import { google } from 'googleapis';
 import { PrismaService } from 'src/infrastructure/prisma/prisma.service';
 import { envs } from 'src/config/env.config';
-import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'crypto';
+import {
+  createCipheriv,
+  createDecipheriv,
+  randomBytes,
+  scryptSync,
+} from 'crypto';
 
 @Injectable()
 export class GoogleCalendarService {
@@ -26,7 +31,11 @@ export class GoogleCalendarService {
 
   private decrypt(encryptedText: string): string {
     const [ivHex, authTagHex, encrypted] = encryptedText.split(':');
-    const decipher = createDecipheriv(this.algorithm, this.getKey(), Buffer.from(ivHex, 'hex'));
+    const decipher = createDecipheriv(
+      this.algorithm,
+      this.getKey(),
+      Buffer.from(ivHex, 'hex'),
+    );
     decipher.setAuthTag(Buffer.from(authTagHex, 'hex'));
     let decrypted = decipher.update(encrypted, 'hex', 'utf8');
     decrypted += decipher.final('utf8');
@@ -60,7 +69,8 @@ export class GoogleCalendarService {
       );
 
       const { tokens } = await oauth2Client.getToken(code);
-      if (!tokens.refresh_token) throw new BadRequestException('No se recibió el token.');
+      if (!tokens.refresh_token)
+        throw new BadRequestException('No se recibió el token.');
 
       oauth2Client.setCredentials(tokens);
       const oauth2 = google.oauth2({ version: 'v2', auth: oauth2Client });
@@ -83,12 +93,29 @@ export class GoogleCalendarService {
     }
   }
 
-  async createMeetEvent(fecha: string, hora: string, clientName: string): Promise<string> {
-    const authRecord = await this.prisma.medellinCalendarAuth.findUnique({ where: { id: 1 } });
-    if (!authRecord) throw new BadRequestException('Google Calendar no está conectado.');
+  async getStatus() {
+    const record = await this.prisma.medellinCalendarAuth.findUnique({
+      where: { id: 1 },
+    });
+    return {
+      connected: !!record,
+      email: record?.connectedEmail || '',
+    };
+  }
+
+  async createMeetEvent(
+    fecha: string,
+    hora: string,
+    clientName: string,
+  ): Promise<string> {
+    const authRecord = await this.prisma.medellinCalendarAuth.findUnique({
+      where: { id: 1 },
+    });
+    if (!authRecord)
+      throw new BadRequestException('Google Calendar no está conectado.');
 
     const decryptedToken = this.decrypt(authRecord.refreshToken);
-    
+
     const oauth2Client = new google.auth.OAuth2(
       envs.GOOGLE_CALENDAR_CLIENT_ID,
       envs.GOOGLE_CALENDAR_CLIENT_SECRET,
@@ -106,8 +133,14 @@ export class GoogleCalendarService {
       requestBody: {
         summary: `Cita Virtual: ${clientName}`,
         description: 'Cita agendada desde el portal de aVioa.',
-        start: { dateTime: startDateTime.toISOString(), timeZone: 'America/Bogota' },
-        end: { dateTime: endDateTime.toISOString(), timeZone: 'America/Bogota' },
+        start: {
+          dateTime: startDateTime.toISOString(),
+          timeZone: 'America/Bogota',
+        },
+        end: {
+          dateTime: endDateTime.toISOString(),
+          timeZone: 'America/Bogota',
+        },
         conferenceData: {
           createRequest: {
             requestId: `avioa-${Date.now()}-${Math.random().toString(36).substring(2)}`,
