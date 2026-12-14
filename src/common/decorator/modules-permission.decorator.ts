@@ -4,7 +4,7 @@ import { Modules } from '../enum/modules.enum';
 export const MODULES_KEY = 'modules';
 export const ACTION_KEY = 'module_action';
 
-export type ModuleAction = 'create' | 'update' | 'delete';
+export type ModuleAction = 'create' | 'update' | 'delete' | 'password';
 
 export const RequireModule = (...modules: Modules[]) =>
   SetMetadata(MODULES_KEY, modules);
