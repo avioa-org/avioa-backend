@@ -33,6 +33,7 @@ import { MarkNotTakenDto } from './dto/mark-not-taken.dto';
 import { EditLeaveRequestDto } from './dto/edit-leave-request.dto';
 
 const VACATIONS_DAYS_PER_YEAR = 15;
+const VACATION_BALANCE_DECIMAL_PLACES = 2;
 const MIN_VACATIONS_DAYS_PER_YEAR = -15;
 
 export interface EntryResult {
@@ -695,15 +696,12 @@ export class LeavesService {
       (current.getTime() - start.getTime()) / MS_PER_DAY,
     );
 
-    // const calculatedAccrued =
-    //   Math.floor(((daysWorked * VACATIONS_DAYS_PER_YEAR) / 360) * 100) / 100;
-
-    const calculatedAccrued =
-      Math.floor(((daysWorked * VACATIONS_DAYS_PER_YEAR) / 360) * 100) / 100;
-    // const accrued = Math.floor(calculatedAccrued + adjustment);
-    const roundHalfUp = (n: number) => Math.floor(n + 0.5);
-    // const accrued = Math.round(calculatedAccrued);
-    const accrued = roundHalfUp(calculatedAccrued);
+    const precision = 10 ** VACATION_BALANCE_DECIMAL_PLACES;
+    const accrued =
+      Math.round(
+        ((daysWorked * VACATIONS_DAYS_PER_YEAR) / 360 + Number.EPSILON) *
+          precision,
+      ) / precision;
 
     const approvedWhere: any = {
       userId,
@@ -755,7 +753,9 @@ export class LeavesService {
     // accrued = 30
     // taken = 35
     // available = -5
-    const available = accrued + adjustment - taken;
+    const available =
+      Math.round((accrued + adjustment - taken + Number.EPSILON) * precision) /
+      precision;
 
     // saldo proyectado
     // se tienen en cuenta las solicitudes pendientes
@@ -763,7 +763,9 @@ export class LeavesService {
     // available = -5
     // pending = 3
     // projectedAvailable = - 8
-    const projectedAvailable = available - pending;
+    const projectedAvailable =
+      Math.round((available - pending + Number.EPSILON) * precision) /
+      precision;
 
     return {
       accrued,
