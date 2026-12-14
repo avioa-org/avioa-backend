@@ -1,4 +1,5 @@
 'use strict';
+const {flightTaxBase}=require('./hunter-selection.cjs');
 const {isIP}=require('node:net');
 const dayRE=/^\d{4}-\d{2}-\d{2}$/;
 const validDay=v=>typeof v==='string'&&dayRE.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
@@ -15,6 +16,7 @@ function parseConfig(env){
 function validateRow(row,capture,ids){
  if(!row||!Number.isSafeInteger(row.id)||row.id<1||!ids.has(key(row.hotel_code))||String(row.fecha_consulta).slice(0,10)!==capture||row.moneda!=='COP')throw Error('Registro de tarifa inválido.');
  for(const k of ['precio_vuelo','precio_hotel_total','precio_paquete_persona'])if(typeof row[k]!=='number'||!Number.isFinite(row[k])||row[k]<=0)throw Error('Precio de origen inválido.');
+ if(!Number.isFinite(flightTaxBase(row)))throw Error('Cargo fijo del vuelo inválido.');
  if(!validDay(row.ida)||!validDay(row.regreso)||!Number.isInteger(row.noches)||row.noches<=0)throw Error('Fechas de origen inválidas.');
  const span=(Date.parse(row.regreso)-Date.parse(row.ida))/86400000;
  if(span<row.noches)throw Error('La estancia excede las fechas del viaje.');

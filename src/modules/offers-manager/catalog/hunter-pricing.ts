@@ -1,4 +1,5 @@
 import { sameHunterOccupancy } from './hunter-occupancy';
+import { flightFixedCharge, flightTaxBase } from './hunter-flight-charges';
 // Port of recovered pure source. Types added at the JSON boundary; no DOM/runtime execution.
 import { originalData } from '../config/offers-data-files';
 const services = originalData('hunter-services');
@@ -94,9 +95,11 @@ function hunterServiceRate(h: any, p: any): any {
       p.precio_base_vuelo_hotel ??
       p.precio_paquete_persona,
   );
-  const flightBase: any = Number(p.precio_vuelo),
-    flightTA: any = round((flightBase * HUNTER_SERVICES.flightTAPercent) / 100);
-  const flightTotal: any = round(flightBase + flightTA),
+  const flightFixed: any = flightFixedCharge(p),
+    flightBase: any = flightTaxBase(p);
+  if (!Number.isFinite(flightBase)) throw Error('Cargo fijo del vuelo inválido.');
+  const flightTA: any = round((flightBase * HUNTER_SERVICES.flightTAPercent) / 100);
+  const flightTotal: any = round(flightBase + flightTA + flightFixed),
     base: any = round(originalBase + flightTA);
   const domestic: any = HUNTER_SERVICES.domesticDestinations.includes(
     h.destino,
@@ -124,6 +127,7 @@ function hunterServiceRate(h: any, p: any): any {
   const services: any = {
     flightTAPercent: HUNTER_SERVICES.flightTAPercent,
     flightBase,
+    flightFixedCharge: flightFixed,
     flightTA,
     flightTotal,
     hotelTAAlreadyIncluded: true,
@@ -351,6 +355,6 @@ function hunterServicesText(p) {
       : s.transferStatus === 'NO_APLICA'
         ? 'Traslados: no aplica para nacionales'
         : 'Traslado pendiente de cotizar; no incluido en el total parcial';
-  return `Vuelo original: ${ecCurrency(s.flightBase, 'COP')}\nTA del vuelo (${s.flightTAPercent}%): ${ecCurrency(s.flightTA, 'COP')}\nVuelo con TA: ${ecCurrency(s.flightTotal, 'COP')}\nHotel: TA del 18% ya incluida en el valor de origen\nVuelo + hotel con TA: ${ecCurrency(p.precio_base_vuelo_hotel, 'COP')}\n${transfer}\nAsistencia médica original: ${s.days} días × ${ecCurrency(s.medicalDailyBase, 'COP')} = ${ecCurrency(s.medicalBase, 'COP')}\nTA de la asistencia médica (${s.serviceTAPercent}%): ${ecCurrency(s.medicalTA, 'COP')}\nAsistencia médica con TA: ${s.days} días × ${ecCurrency(s.medicalDaily, 'COP')} = ${ecCurrency(s.medicalTotal, 'COP')} por persona\n${s.transferStatus === 'PENDIENTE' ? 'Total parcial' : 'Total del plan'}: ${ecCurrency(p.precio_paquete_persona, 'COP')} por persona`;
+  return `Vuelo original: ${ecCurrency(s.flightBase, 'COP')}${s.flightFixedCharge ? `\nCargo fijo Viva México (sin TA): ${ecCurrency(s.flightFixedCharge, 'COP')}` : ''}\nTA del vuelo (${s.flightTAPercent}%): ${ecCurrency(s.flightTA, 'COP')}\nVuelo con TA: ${ecCurrency(s.flightTotal, 'COP')}\nHotel: TA del 18% ya incluida en el valor de origen\nVuelo + hotel con TA: ${ecCurrency(p.precio_base_vuelo_hotel, 'COP')}\n${transfer}\nAsistencia médica original: ${s.days} días × ${ecCurrency(s.medicalDailyBase, 'COP')} = ${ecCurrency(s.medicalBase, 'COP')}\nTA de la asistencia médica (${s.serviceTAPercent}%): ${ecCurrency(s.medicalTA, 'COP')}\nAsistencia médica con TA: ${s.days} días × ${ecCurrency(s.medicalDaily, 'COP')} = ${ecCurrency(s.medicalTotal, 'COP')} por persona\n${s.transferStatus === 'PENDIENTE' ? 'Total parcial' : 'Total del plan'}: ${ecCurrency(p.precio_paquete_persona, 'COP')} por persona`;
 }
 export { hunterServicesText };

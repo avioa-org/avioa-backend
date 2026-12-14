@@ -1,5 +1,6 @@
 import { isProductBulletin, publishedProductBulletin, productBulletinMessage, dailyBulletinSearch, dailyBulletinTitle } from '../../offers-manager/domain/product-bulletin';
 import { offerOccupancyBase } from '../../offers-manager/catalog/hunter-occupancy';
+import { flightTaxBase } from '../../offers-manager/catalog/hunter-flight-charges';
 import { commercialOfferTitle } from '../../offers-manager/domain/offer-titles';
 // Port of recovered pure source. Types added at the JSON boundary; no DOM/runtime execution.
 // Single commercial read model for the portal simulator and the external API.
@@ -157,7 +158,7 @@ function build({ payload, rows, config, revision = 0, sync = null, now = Date.no
         const days: any = (Date.parse(r.regreso) - Date.parse(r.ida)) / 86400000 + 1;
         if (!Number.isInteger(days) || days < r.noches + 1)
             continue;
-        const flight: any = Number(r.precio_vuelo), base: any = Number(r.precio_paquete_persona);
+        const flight: any = flightTaxBase(r), base: any = Number(r.precio_paquete_persona);
         if (!(Number.isFinite(flight) && Number.isFinite(base) && flight > 0 && base > 0))
             continue;
         const domestic: any = config.services.domesticDestinations.some((x: any) => norm(x) === norm(h.destination));
