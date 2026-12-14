@@ -245,6 +245,40 @@ export class UsersService {
     return await this.prisma.user.findMany({
       where: {
         AND: [{ NOT: { name: 'lider test' } }, { NOT: { name: 'testing' } }],
+        isUserTest: false,
+      },
+      select: {
+        userId: true,
+        name: true,
+        email: true,
+        avatarUrl: true,
+        role: true,
+        phone: true,
+        department: true,
+        area: true,
+        position: true,
+        lastLoginAt: true,
+        createdAt: true,
+        updatedAt: true,
+        signature: true,
+        manager: true,
+        birthDate: true,
+        // subordinates: true,
+        status: true,
+        vacationDaysAdjustment: true,
+        office: true,
+        startDate: true,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  public async getAllUsersForNomina() {
+    return await this.prisma.user.findMany({
+      where: {
+        AND: [{ NOT: { name: 'lider test' } }, { NOT: { name: 'testing' } }],
+        isUserTest: false,
+        status: 'ACTIVE',
       },
       select: {
         userId: true,
@@ -937,7 +971,7 @@ Todo el equipo de ${companyName} te desea un día lleno de alegría, éxitos y m
       const rowNumber = i + 2; // fila real en el Excel (1-based + header)
 
       const documentNumber = row['CC']
-        ? String(row['CC'] as string).replace(/\D/g, '')
+        ? String(row['CC']).replace(/\D/g, '')
         : '';
 
       if (!documentNumber) {
@@ -968,11 +1002,9 @@ Todo el equipo de ${companyName} te desea un día lleno de alegría, éxitos y m
 
       // 3. Armar el update
       const name = row['NOMBRES Y APELLIDOS']
-        ? String(row['NOMBRES Y APELLIDOS'] as string).trim()
+        ? String(row['NOMBRES Y APELLIDOS']).trim()
         : undefined;
-      const position = row['CARGO']
-        ? String(row['CARGO'] as string).trim()
-        : undefined;
+      const position = row['CARGO'] ? String(row['CARGO']).trim() : undefined;
       const salary = this.parseNumber(row['SALARIO']);
       const startDate = this.parseDate(row['CONTRATO']);
 
@@ -981,7 +1013,7 @@ Todo el equipo de ${companyName} te desea un día lleno de alegría, éxitos y m
       );
 
       const rawLegalEntity = row['RAZÓN SOCIAL']
-        ? String(row['RAZÓN SOCIAL'] as string)
+        ? String(row['RAZÓN SOCIAL'])
         : undefined;
       const parsedLegalEntity =
         overrides.legalEntity ?? this.normalizeLegalEntity(rawLegalEntity);
@@ -1116,7 +1148,7 @@ Todo el equipo de ${companyName} te desea un día lleno de alegría, éxitos y m
 
     if (raw instanceof Date) return isNaN(raw.getTime()) ? null : raw;
 
-    const str = String(raw as string).trim();
+    const str = String(raw).trim();
     if (!str) return null;
 
     // "23/02/2026" (DD/MM/YYYY)
@@ -1136,7 +1168,7 @@ Todo el equipo de ${companyName} te desea un día lleno de alegría, éxitos y m
     if (raw == null || raw === '') return null;
     if (typeof raw === 'number') return raw;
     // Limpia "$1.234.567,89" o "1,234,567.89" o "1234567"
-    const cleaned = String(raw as string)
+    const cleaned = String(raw)
       .replace(/[^\d.,-]/g, '')
       .replace(/\.(?=\d{3}\b)/g, '') // quita puntos de miles
       .replace(',', '.');
