@@ -10,9 +10,15 @@ export class GoogleCalendarController {
   // Ruta que el admin visita para conectar su cuenta
   @Get('connect')
   @UseGuards(JwtAuthGuard)
-  async connect(@Res() res: Response) {
+  async connect() {
     const url = this.calendarService.getAuthUrl();
-    return res.redirect(url);
+    return { url };
+  }
+
+  @Get('status')
+  @UseGuards(JwtAuthGuard)
+  getStatus() {
+    return this.calendarService.getStatus();
   }
 
   // Callback que responde a Google
@@ -21,10 +27,14 @@ export class GoogleCalendarController {
   async callback(@Query('code') code: string, @Res() res: Response) {
     try {
       await this.calendarService.handleCallback(code);
-      // Ajusta la URL de redirección a donde quieras que vuelva el usuario en el frontend
-      return res.redirect('https://portal-avioa.vercel.app/comercial/citas-medellin?connected=true');
+
+      return res.redirect(
+        'https://portal-avioa.vercel.app/comercial/citas-medellin?connected=true',
+      );
     } catch (error) {
-      return res.redirect('https://portal-avioa.vercel.app/comercial/citas-medellin?connected=false');
+      return res.redirect(
+        'https://portal-avioa.vercel.app/comercial/citas-medellin?connected=false',
+      );
     }
   }
 }
