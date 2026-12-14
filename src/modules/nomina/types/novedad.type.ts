@@ -51,6 +51,9 @@ export interface NovedadConsolidada {
   totalHoras: number | null;
   esCompensada: boolean;
 
+  // Solo aplica a horas extra; indica si ya se marcaron para liquidación.
+  liquidado?: boolean;
+
   createdAt: Date;
 }
 
