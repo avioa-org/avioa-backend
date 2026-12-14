@@ -160,6 +160,7 @@ export class NominaExportService {
       { header: 'Sede', key: 'office', width: 14 },
       { header: 'Razón social', key: 'legalEntity', width: 24 },
       { header: 'Tipo de novedad', key: 'tipoLabel', width: 28 },
+      { header: 'Estado de liquidación', key: 'estadoLiquidacion', width: 22 },
       { header: 'Unidad', key: 'unidad', width: 10 },
       {
         header: 'Inicio real',
@@ -216,6 +217,12 @@ export class NominaExportService {
     novedades.forEach((n, i) => {
       const fila = sheet.addRow({
         ...n,
+        estadoLiquidacion:
+          n.origen === 'OVERTIME'
+            ? n.liquidado
+              ? 'Liquidada'
+              : 'Pendiente'
+            : '—',
         fechaInicio: new Date(n.fechaInicio),
         fechaFin: new Date(n.fechaFin),
         fechaInicioEnPeriodo: new Date(n.fechaInicioEnPeriodo),

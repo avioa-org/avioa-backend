@@ -2,7 +2,6 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from 'src/infrastructure/prisma/prisma.service';
 import { Periodo, recortarAlPeriodo } from './utils/periodo.util';
 import { type NovedadConsolidada } from './types/novedad.type';
-import { LeavesController } from '../leaves/leaves.controller';
 import { LeaveStatus, LeaveType, OvertimeStatus } from 'generated/prisma/enums';
 import { CONFIG_TIPOS, resolverConfigVacaciones } from './config/tipos-novedad';
 import { HISTORICAL_MIGRATION_TAG } from '../leaves/leaves.service';
@@ -104,7 +103,7 @@ export class NominaService {
 
     const [leaves, overtimes] = await Promise.all([
       this.obtenerLeaves(periodo, filtros),
-      this.obtenerOvertimes(periodo, filtros),
+      this.obtenerOvertimes(filtros),
     ]);
 
     let novedades = [...leaves, ...overtimes];
@@ -418,7 +417,6 @@ export class NominaService {
   }
 
   private async obtenerOvertimes(
-    periodo: Periodo,
     filtros: FiltrosNomina,
   ): Promise<NovedadConsolidada[]> {
     if (filtros.tipos?.length && !filtros.tipos.includes('HORAS_EXTRA'))
@@ -426,12 +424,13 @@ export class NominaService {
 
     if (filtros.esCompensada === true) return [];
 
+    const fechaDesde = new Date(`${filtros.desde}T00:00:00.000Z`);
+    const fechaHasta = new Date(`${filtros.hasta}T00:00:00.000Z`);
+
     const registros = await this.prisma.overtimeRequest.findMany({
       where: {
         status: OvertimeStatus.APPROVED,
-        liquidado: true,
-        periodoLiquidado: `${filtros.desde}_${filtros.hasta}`,
-        // date: { gte: periodo.desde, lte: periodo.hasta },
+        date: { gte: fechaDesde, lte: fechaHasta },
         ...(filtros.userId && { userId: filtros.userId }),
         ...(filtros.leaderId && { leaderId: filtros.leaderId }),
         user: {
@@ -478,6 +477,7 @@ export class NominaService {
       horaFin: this.formatearHora(ot.endTime),
 
       esCompensada: false,
+      liquidado: ot.liquidado,
       esParcial: false,
       totalHoras: null,
 
