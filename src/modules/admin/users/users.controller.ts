@@ -53,6 +53,12 @@ export class UsersController {
     return await this.usersService.getAllUsers();
   }
 
+  @Get('nomina')
+  @RequireModule(Modules.NOMINA)
+  public async getUsersForNomina() {
+    return this.usersService.getAllUsersForNomina();
+  }
+
   @Get('directory')
   public async getUserDirectory(@CurrentUser('userId') userId: string) {
     return await this.usersService.getUserDirectory(userId);
