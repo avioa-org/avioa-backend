@@ -384,10 +384,8 @@ model User {
 
   // Relaciones
 
-
-  medellinAppointmentsAdvisor   MedellinAppointment[]         @relation("MedellinAdvisor")
-  medellinAppointmentsUpdated   MedellinAppointment[]         @relation("MedellinUpdatedBy")
- 
+  medellinAppointmentsAdvisor MedellinAppointment[] @relation("MedellinAdvisor")
+  medellinAppointmentsUpdated MedellinAppointment[] @relation("MedellinUpdatedBy")
 
   equipmentLoans               EquipmentLoan[] @relation("EmployeeEquipmentLoans")
   approvedEquipmentLoans       EquipmentLoan[] @relation("ApproverEquipmentLoans")
@@ -1807,6 +1805,7 @@ enum LeaveType {
   OBLIGACION_COMO_ACUDIENTE
   CITA_MEDICA_PARTICULAR
   CITA_MEDICA_CON_ESPECIALISTA_EPS
+  CITA_MEDICA_EPS
   OTRO
 }
 
@@ -2074,14 +2073,12 @@ model ScheduledBirthdayMessage {
   @@map("scheduled_birthday_messages")
 }
 
-
 // CITAS MEDELLÍN
-
 
 model MedellinAppointment {
   id            String   @id @default(uuid())
-  date          String   @db.VarChar(10)   // "YYYY-MM-DD"
-  time          String   @db.VarChar(5)    // "HH:00"
+  date          String   @db.VarChar(10) // "YYYY-MM-DD"
+  time          String   @db.VarChar(5) // "HH:00"
   advisorId     String   @map("advisor_id")
   advisorName   String   @map("advisor_name")
   office        String
@@ -2110,7 +2107,7 @@ model MedellinAppointment {
 
 model MedellinAppointmentSettings {
   id          Int      @id @default(1)
-  hours       Json     
+  hours       Json
   closedDates String[] @default([]) @map("closed_dates")
   updatedAt   DateTime @updatedAt @map("updated_at")
 

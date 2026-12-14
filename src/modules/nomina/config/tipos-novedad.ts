@@ -95,6 +95,12 @@ export const CONFIG_TIPOS: Record<
     afectaNomina: 'RESTA',
     contarHabiles: true,
   },
+  CITA_MEDICA_EPS: {
+    label: 'Cita médica EPS',
+    esRemunerada: false,
+    afectaNomina: 'RESTA',
+    contarHabiles: true,
+  },
 };
 
 export function resolverConfigVacaciones(esCompensada: boolean): ConfigTipo {

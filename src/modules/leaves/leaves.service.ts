@@ -1697,6 +1697,7 @@ export class LeavesService {
       CITA_MEDICA_PARTICULAR: 'cita médica particular',
       OTRO: 'ausencia',
       CITA_MEDICA_CON_ESPECIALISTA_EPS: 'cita médica con especialista (EPS)',
+      CITA_MEDICA_EPS: 'cita médica EPS',
     };
 
     return map[type] ?? 'ausencia';
