@@ -19,14 +19,16 @@
  function cohortKey(r){return JSON.stringify([code(r.hotel_code),code(r.origen),code(r.destino_vuelo),r.ida,r.regreso,Number(r.noches),norm(r.regimen),distribution(r),r.moneda]);}
  function cancelKey(r){return JSON.stringify([r.cancelacion_gratuita??null,r.cancelacion_gratis_hasta??null,norm(r.politica_cancelacion),norm(r.penalidad_cancelacion)]);}
  function equivalentKey(r){return JSON.stringify([cohortKey(r),norm(r.habitacion),cancelKey(r),norm(r.proveedor_hotel)]);}
- function comparablePrice(r){return round(Number(r.precio_paquete_persona)+round(Number(r.precio_vuelo)*.18));}
+ function flightFixedCharge(r){const v=r.cargo_fijo_vuelo??0;return typeof v==='number'&&Number.isSafeInteger(v)&&[0,125000,250000].includes(v)&&Number.isFinite(Number(r.precio_vuelo))&&Number(r.precio_vuelo)>v?v:NaN;}
+ function flightTaxBase(r){return Number(r.precio_vuelo)-flightFixedCharge(r);}
+ function comparablePrice(r){return round(Number(r.precio_paquete_persona)+round(flightTaxBase(r)*.18));}
  function compare(a,b){return comparablePrice(a)-comparablePrice(b)||Number(b.id)-Number(a.id);}
  function freeNow(r,today){return (r.cancelacion_gratuita===1||r.cancelacion_gratuita===true)&&day(r.cancelacion_gratis_hasta)&&r.cancelacion_gratis_hasta>=today;}
  function selectRows(rows,{now=Date.now(),includeHistory=true}={}){
   const today=todayAt(now),captures=new Map();
   for(const raw of rows){
    const t=captureTime(raw.fecha_consulta),capture=String(raw.fecha_consulta).slice(0,10);
-   if(!(now>=t&&now-t<72*3600000)||!day(capture)||!day(raw.ida)||!day(raw.regreso)||raw.ida<today||raw.regreso<=raw.ida||!Number.isInteger(raw.noches)||raw.noches<1||raw.moneda!=='COP'||!Number.isSafeInteger(raw.id)||raw.id<1||!Number.isFinite(Number(raw.precio_paquete_persona))||Number(raw.precio_paquete_persona)<=0||!Number.isFinite(Number(raw.precio_vuelo))||Number(raw.precio_vuelo)<=0)continue;
+   if(!(now>=t&&now-t<72*3600000)||!day(capture)||!day(raw.ida)||!day(raw.regreso)||raw.ida<today||raw.regreso<=raw.ida||!Number.isInteger(raw.noches)||raw.noches<1||raw.moneda!=='COP'||!Number.isSafeInteger(raw.id)||raw.id<1||!Number.isFinite(Number(raw.precio_paquete_persona))||Number(raw.precio_paquete_persona)<=0||!Number.isFinite(Number(raw.precio_vuelo))||Number(raw.precio_vuelo)<=0||!Number.isFinite(flightTaxBase(raw)))continue;
    if((Date.parse(raw.regreso)-Date.parse(raw.ida))/86400000<raw.noches)continue;
    const cohort=cohortKey(raw),key=JSON.stringify([cohort,capture]);
    if(!captures.has(key))captures.set(key,{cohort,capture,rates:new Map()});
@@ -54,5 +56,5 @@
   all.sort((a,b)=>Number(b._avioa_selection.current)-Number(a._avioa_selection.current)||Number(b._avioa_selection.recommended)-Number(a._avioa_selection.recommended)||compare(a,b));
   return {all,current:all.filter(r=>r._avioa_selection.current),history:all.filter(r=>!r._avioa_selection.current)};
  }
- return {selectRows,captureTime,cohortKey,comparablePrice,todayAt,norm};
+ return {selectRows,captureTime,cohortKey,comparablePrice,todayAt,norm,flightFixedCharge,flightTaxBase};
 });

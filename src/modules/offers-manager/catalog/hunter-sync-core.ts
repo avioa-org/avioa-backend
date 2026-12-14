@@ -1,5 +1,6 @@
 // Port of recovered pure source. Types added at the JSON boundary; no DOM/runtime execution.
 import { isIP } from 'node:net';
+import { flightTaxBase } from './hunter-flight-charges';
 const dayRE: any = /^\d{4}-\d{2}-\d{2}$/;
 const validDay: any = (v: any) =>
   typeof v === 'string' &&
@@ -59,6 +60,7 @@ function validateRow(row: any, capture: any, ids: any): any {
   ])
     if (typeof row[k] !== 'number' || !Number.isFinite(row[k]) || row[k] <= 0)
       throw Error('Precio de origen inválido.');
+  if (!Number.isFinite(flightTaxBase(row))) throw Error('Cargo fijo del vuelo inválido.');
   if (
     !validDay(row.ida) ||
     !validDay(row.regreso) ||

@@ -1,3 +1,4 @@
+import { flightTaxBase } from './hunter-flight-charges';
 // Port of recovered pure source. Types added at the JSON boundary; no DOM/runtime execution.
 const norm: any = (x: any) =>
   String(x ?? '')
@@ -72,7 +73,7 @@ function equivalentKey(r: any): any {
 }
 function comparablePrice(r: any): any {
   return round(
-    Number(r.precio_paquete_persona) + round(Number(r.precio_vuelo) * 0.18),
+    Number(r.precio_paquete_persona) + round(flightTaxBase(r) * 0.18),
   );
 }
 function compare(a: any, b: any): any {
@@ -109,7 +110,8 @@ function selectRows(
       !Number.isFinite(Number(raw.precio_paquete_persona)) ||
       Number(raw.precio_paquete_persona) <= 0 ||
       !Number.isFinite(Number(raw.precio_vuelo)) ||
-      Number(raw.precio_vuelo) <= 0
+      Number(raw.precio_vuelo) <= 0 ||
+      !Number.isFinite(flightTaxBase(raw))
     )
       continue;
     if ((Date.parse(raw.regreso) - Date.parse(raw.ida)) / 86400000 < raw.noches)

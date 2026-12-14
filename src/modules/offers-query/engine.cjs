@@ -149,7 +149,7 @@ function build({ payload, rows, config, revision = 0, sync = null, now = Date.no
         const days = (Date.parse(r.regreso) - Date.parse(r.ida)) / 86400000 + 1;
         if (!Number.isInteger(days) || days < r.noches + 1)
             continue;
-        const flight = Number(r.precio_vuelo), base = Number(r.precio_paquete_persona);
+        const flight = hunterSelection.flightTaxBase(r), base = Number(r.precio_paquete_persona);
         if (!(Number.isFinite(flight) && Number.isFinite(base) && flight > 0 && base > 0))
             continue;
         const domestic = config.services.domesticDestinations.some(x => norm(x) === norm(h.destination));
