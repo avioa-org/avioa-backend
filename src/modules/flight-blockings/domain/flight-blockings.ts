@@ -89,9 +89,26 @@ export function flightSignature(s: FlightSource) {
 
 export function paymentDue(day: string) {
   if (!day || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return day;
-  const time = Date.parse(day + 'T12:00:00Z');
-  if (isNaN(time)) return day;
-  return new Date(time - 30 * 86400000).toISOString().slice(0, 10);
+  const [y, m, d] = day.split('-').map(Number);
+
+  //mes anterior
+  const prevYear = m === 1 ? y - 1 : y;
+  const prevMonth = m === 1 ? 12 : m - 1;
+
+  //ultimo día real del mes anterior
+  const lastDayPrevMonth = new Date(
+    Date.UTC(prevYear, prevMonth, 0),
+  ).getUTCDate();
+
+  if (d <= lastDayPrevMonth) {
+    //el día existe en el mes anterior -> mismo día del mes anterior
+    return new Date(Date.UTC(prevYear, prevMonth - 1, d))
+      .toISOString()
+      .slice(0, 10);
+  }
+
+  //el día NO existe en el mes anterior -> 1 del mes siguiente
+  return new Date(Date.UTC(y, m - 1, 1)).toISOString().slice(0, 10);
 }
 
 export function namesDue(day: string) {
