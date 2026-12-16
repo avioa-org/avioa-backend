@@ -28,7 +28,6 @@ async function main() {
   );
   console.log('═══════════════════════════════════════════════\n');
 
-
   const counts = {
     equipmentLoans: await prisma.equipmentLoan.count(),
     maintenanceRequests: await prisma.maintenanceRequest.count(),
@@ -51,35 +50,25 @@ async function main() {
   }
 
   if (!APPLY_MODE) {
-    console.log(
-      'Estás en DRY-RUN. Para borrar de verdad, corre con --apply\n',
-    );
+    console.log('Estás en DRY-RUN. Para borrar de verdad, corre con --apply\n');
     return;
   }
-
 
   console.log('ADVERTENCIA: esta operación es IRREVERSIBLE.');
   console.log(
     '   Se borrarán TODOS los loans, mantenimientos y equipos de la BD.\n',
   );
 
-
   await prisma.$transaction(async (tx) => {
-
     const delLoans = await tx.equipmentLoan.deleteMany({});
     console.log(`Equipment loans borrados: ${delLoans.count}`);
 
-
     const delMaintenance = await tx.maintenanceRequest.deleteMany({});
-    console.log(
-      `Maintenance requests borrados: ${delMaintenance.count}`,
-    );
-
+    console.log(`Maintenance requests borrados: ${delMaintenance.count}`);
 
     const delEquipment = await tx.equipment.deleteMany({});
     console.log(` Equipment borrados: ${delEquipment.count}`);
   });
-
 
   const finalCounts = {
     equipmentLoans: await prisma.equipmentLoan.count(),
