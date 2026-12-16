@@ -44,6 +44,7 @@ import { OffersRuntimeModule } from './infrastructure/offers-runtime/offers-runt
 import { MedellinAppointmentsModule } from './modules/medellin-appointments/medellin-appointments.module';
 import { DirectorioModule } from './modules/directorio/directorio.module';
 import { GoogleCalendarModule } from './modules/google-calendar/google-calendar.module';
+import { AviClickModule } from './modules/avi-click/avi-click.module';
 
 @Module({
   imports: [
@@ -98,6 +99,7 @@ import { GoogleCalendarModule } from './modules/google-calendar/google-calendar.
     MedellinAppointmentsModule,
     DirectorioModule,
     GoogleCalendarModule,
+    AviClickModule,
   ],
   controllers: [],
   providers: [
