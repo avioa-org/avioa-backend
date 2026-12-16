@@ -1,10 +1,24 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
 import { ModulePermissionGuard } from 'src/common/guards/module-permission.guard';
-import { RequireModule, RequireAction } from 'src/common/decorator/modules-permission.decorator';
+import {
+  RequireModule,
+  RequireAction,
+} from 'src/common/decorator/modules-permission.decorator';
 import { Modules } from 'src/common/enum/modules.enum';
 import { DirectorioService } from './directorio.service';
 import { CreateProviderDto } from './dto/create-provider.dto';
+import { UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 
 @Controller('directorio')
 @UseGuards(JwtAuthGuard, ModulePermissionGuard)
@@ -57,5 +71,29 @@ export class DirectorioController {
   @RequireAction('update')
   updateCredentials(@Param('id') id: string, @Body() body: any) {
     return this.service.updateCredentials(id, body);
+  }
+
+  @Post(':id/attachments')
+  @UseInterceptors(FileInterceptor('file'))
+  @RequireModule(Modules.DIRECTORY)
+  @RequireAction('update')
+  async uploadAttachment(
+    @Param('id') id: string,
+    @UploadedFile() file: Express.Multer.File,
+  ) {
+    return this.service.addAttachment(id, file);
+  }
+
+  @Get(':id/attachments')
+  @RequireModule(Modules.DIRECTORY)
+  listAttachments(@Param('id') id: string) {
+    return this.service.listAttachments(id);
+  }
+
+  @Delete('attachments/:attachmentId')
+  @RequireModule(Modules.DIRECTORY)
+  @RequireAction('delete')
+  removeAttachment(@Param('attachmentId') attachmentId: string) {
+    return this.service.removeAttachment(attachmentId);
   }
 }

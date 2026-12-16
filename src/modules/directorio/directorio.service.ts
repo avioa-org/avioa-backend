@@ -1,7 +1,14 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from 'src/infrastructure/prisma/prisma.service';
 import { CreateProviderDto } from './dto/create-provider.dto';
-import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'crypto';
+import { SupabaseStorageService } from './supabase-storage.service';
+import { envs } from 'src/config/env.config';
+import {
+  createCipheriv,
+  createDecipheriv,
+  randomBytes,
+  scryptSync,
+} from 'crypto';
 
 @Injectable()
 export class DirectorioService {
@@ -10,7 +17,10 @@ export class DirectorioService {
     process.env.DIRECTORIO_CREDENTIALS_SECRET ||
     'una-clave-larga-de-32-caracteres-minimo';
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly supabaseStorage: SupabaseStorageService,
+  ) {}
 
   private getKey(): Buffer {
     return scryptSync(this.secret, 'salt', 32);
@@ -107,8 +117,6 @@ export class DirectorioService {
     });
   }
 
-  // --- NUEVOS MÉTODOS PARA CREDENCIALES ---
-
   async getCredentials(id: string) {
     const provider = await this.prisma.directorioProvider.findUnique({
       where: { id },
@@ -126,6 +134,62 @@ export class DirectorioService {
     } catch {
       return { portalUrl: '', email: '', password: '' };
     }
+  }
+
+  async addAttachment(providerId: string, file: Express.Multer.File) {
+    const bucket = envs.SUPABASE_BUCKET_DIRECTORIO;
+    const path = `${providerId}/${Date.now()}-${file.originalname}`;
+    const url = await this.supabaseStorage.uploadFile(
+      'directorio-adjuntos',
+      path,
+      file.buffer,
+      file.mimetype,
+    );
+
+    return this.prisma.directorioProviderAttachment.create({
+      data: {
+        providerId,
+        fileName: file.originalname,
+        contentType: file.mimetype,
+        size: file.size,
+        url,
+      },
+    });
+  }
+
+  async listAttachments(providerId: string) {
+    return this.prisma.directorioProviderAttachment.findMany({
+      where: { providerId },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async removeAttachment(attachmentId: string) {
+    const attachment =
+      await this.prisma.directorioProviderAttachment.findUnique({
+        where: { id: attachmentId },
+      });
+    if (!attachment) throw new NotFoundException('Adjunto no encontrado');
+
+    // Extraer el path de la URL de Supabase
+    // La URL tiene el formato: https://xxx.supabase.co/storage/v1/object/public/directorio-adjuntos/directorio/providerId/filename
+    const url = attachment.url;
+    const bucket = envs.SUPABASE_BUCKET_DIRECTORIO;
+    const path = decodeURIComponent(url.split(`/${bucket}/`)[1]); // Extrae "directorio/providerId/filename"
+
+    if (path) {
+      try {
+        await this.supabaseStorage.deleteFile(bucket, path);
+      } catch (error) {
+        console.error('Error eliminando archivo de Supabase:', error);
+        // No lanzamos error para que no falle el borrado en DB si el archivo ya no existe
+      }
+    }
+
+    await this.prisma.directorioProviderAttachment.delete({
+      where: { id: attachmentId },
+    });
+    return { ok: true };
   }
 
   async updateCredentials(
