@@ -81,6 +81,7 @@ const envSchema = z.object({
   GOOGLE_CALENDAR_CLIENT_ID: z.string().min(1),
   GOOGLE_CALENDAR_CLIENT_SECRET: z.string().min(1),
   GOOGLE_CALENDAR_REDIRECT_URI: z.string().min(1),
+  SUPABASE_BUCKET_DIRECTORIO: z.string().default('directorio-adjuntos')
 });
 
 let envs: z.infer<typeof envSchema>;
