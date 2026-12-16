@@ -268,6 +268,7 @@ export class UsersService {
         vacationDaysAdjustment: true,
         office: true,
         startDate: true,
+        isLeader: true,
       },
       orderBy: { createdAt: 'desc' },
     });
