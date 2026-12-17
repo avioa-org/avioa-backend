@@ -21,6 +21,12 @@ import { FlightBlockingsService } from './flight-blockings.service';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
 import { CurrentUser } from 'src/common/decorator/current-user.decorator';
 import { Public } from 'src/common/decorator/public.decorator'; // <-- Ajusta la ruta si es necesario
+import { ModulePermissionGuard } from 'src/common/guards/module-permission.guard';
+import { Modules } from 'src/common/enum/modules.enum';
+import {
+  RequireAction,
+  RequireModule,
+} from 'src/common/decorator/modules-permission.decorator';
 
 interface Upload {
   fieldname: string;
@@ -79,6 +85,20 @@ export class FlightBlockingsController {
     });
   }
 
+  @Post('notes')
+  @UseGuards(ModulePermissionGuard)
+  @RequireModule(Modules.FLIGHT_BLOCKING_NOTES)
+  @RequireAction('update')
+  @Header('Cache-Control', 'private, no-store')
+  updateNotes(@Body() body: unknown, @CurrentUser('userId') userId: string) {
+    return this.service.handleAction(
+      typeof body === 'object' && body !== null
+        ? { ...(body as Record<string, unknown>), action: 'updateBlockNotes' }
+        : body,
+      { email: userId, permissions: ['flight-blockings:admin'] },
+    );
+  }
+
   @Post('files')
   @UseInterceptors(
     FileInterceptor('file', {
@@ -91,7 +111,6 @@ export class FlightBlockingsController {
       },
     }),
   )
-
   upload(
     @UploadedFile() file: Upload | undefined,
     @Body('blockId') blockId: string,

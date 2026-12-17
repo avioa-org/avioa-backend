@@ -63,6 +63,11 @@ const complete = z.object({
 });
 export const actionInput = z.union([
   z.object({
+    action: z.literal('updateBlockNotes'),
+    blockId: id,
+    notes: text(2000),
+  }),
+  z.object({
     action: z.literal('saveBlock'),
     id: id.optional(),
     revision: revision.optional(),
