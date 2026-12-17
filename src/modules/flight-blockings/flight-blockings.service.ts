@@ -341,9 +341,14 @@ export class FlightBlockingsService {
       console.log(`[DIAGNÓSTICO] Bloqueos en BD: ${board.blocks.length}`);
       console.log(`[DIAGNÓSTICO] Alertas generadas: ${board.alerts.length}`);
 
+      const visibleBoard = {
+        ...board,
+        blocks: board.blocks.filter((block) => block.available !== 0),
+      };
+
       return actor.permissions.includes('flight-blockings:admin')
-        ? board
-        : this.publicBoard(board);
+        ? visibleBoard
+        : this.publicBoard(visibleBoard);
     } catch (error: any) {
       console.error('Error obteniendo el tablero:', error);
       throw new ServiceUnavailableException(

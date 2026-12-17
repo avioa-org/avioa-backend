@@ -211,9 +211,7 @@ export function summarizeBlocks(
           links.some((l) => l.serviceId === s.id && l.blockId === b.id)),
     );
     unresolved += new Set(unlinked.map((s) => s.avi || s.id)).size;
-    //SIEMPRE usa el modo de resta directa (como si fuera manual)
-    const remainingMode = false;
-    const movement = remainingMode
+    const movement = b.drive
       ? driveMovement(
           b.drive!,
           units.map((u) => ({ ...u, services: groups.get(u.avi) || [] })),
@@ -228,7 +226,7 @@ export function summarizeBlocks(
     const inventoryIssues = [
       ...(movement?.issues || []),
       ...unlinked
-        .filter((s) => !remainingMode || afterCutover(s, b.drive!.at) !== false)
+        .filter((s) => !b.drive || afterCutover(s, b.drive.at) !== false)
         .map((s) => ({
           avi: s.avi || s.id,
           reason:
@@ -245,7 +243,11 @@ export function summarizeBlocks(
       inventoryIssues,
       unresolved,
       reservations: groups.size,
-      available: b.capacity === null ? null : b.capacity - sold,
+      available: movement
+        ? movement.available
+        : b.capacity === null
+          ? null
+          : b.capacity - sold,
       oversold: movement
         ? movement.available !== null && movement.available < 0
         : b.capacity !== null && sold > b.capacity,

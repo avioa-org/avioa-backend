@@ -61,6 +61,12 @@ export class ModulePermissionGuard implements CanActivate {
       if (activePerms.length === 0) return false;
       if (!requiredAction) return true;
 
+      // DIRECTORY actions are explicit grants. An empty action list must not
+      // implicitly grant write access or reveal provider credentials.
+      if (requiredModules.includes(Modules.DIRECTORY)) {
+        return activePerms.some((p) => p.actions?.includes(requiredAction));
+      }
+
       return activePerms.some((p) => {
         if (!p.actions || p.actions.length === 0) return true;
         return p.actions.includes(requiredAction);
@@ -78,6 +84,10 @@ export class ModulePermissionGuard implements CanActivate {
 
     if (perms.length === 0) return false;
     if (!requiredAction) return true;
+
+    if (requiredModules.includes(Modules.DIRECTORY)) {
+      return perms.some((p) => p.actions?.includes(requiredAction));
+    }
 
     return perms.some((p) => {
       if (!p.actions || p.actions.length === 0) return true;
