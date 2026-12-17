@@ -1,0 +1,35 @@
+name: AVI-Click access
+
+on:
+  pull_request:
+    paths:
+      - 'src/modules/avi-click/**'
+      - 'src/common/guards/jwt-auth.guard.ts'
+      - 'src/common/guards/module-permission.guard.ts'
+      - 'test/avi-click/**'
+      - '.github/workflows/avi-click-access.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  access:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NODE_ENV: test
+      SKIP_ENV_VALIDATION: 'true'
+      CAZADOR_SYNC_ENABLED: 'false'
+      DATABASE_URL: postgresql://test:test@127.0.0.1:5432/avioa_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npx prisma generate --config prisma.config.ts
+      - name: Verify AVI-Click authentication and access
+        run: npx jest --config test/avi-click/jest.config.cjs --runInBand
+      - name: Build backend
+        run: npm run build
