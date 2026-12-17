@@ -750,8 +750,14 @@ export class PasswordVaultService {
       .slice(0, options.length);
   }
 
-  async share(actingUserId: string, vaultId: string, dto: ShareVaultDto) {
-    await this.assetCanAdmin(actingUserId, vaultId);
+  async share(
+    actingUserId: string,
+    vaultId: string,
+    dto: ShareVaultDto,
+    delegated = false,
+  ) {
+    if (delegated) await this.assertCanDelegateShare(actingUserId, vaultId);
+    else await this.assetCanAdmin(actingUserId, vaultId);
 
     if (!dto.userId && !dto.department) {
       throw new BadRequestException('Debes indicar un usuario o un area');
@@ -764,7 +770,22 @@ export class PasswordVaultService {
     }
 
     const permission = await this.prisma.$transaction(async (tx) => {
-      const created = await tx.passwordPermission.create({
+      const existing = await tx.passwordPermission.findFirst({
+        where: {
+          vaultId,
+          ...(dto.userId ? { userId: dto.userId } : { department: dto.department }),
+        },
+      });
+      const created = existing
+        ? await tx.passwordPermission.update({
+            where: { passwordPermissionId: existing.passwordPermissionId },
+            data: {
+              canView: dto.canView,
+              canEdit: dto.canEdit,
+              canAdmin: delegated ? false : dto.canAdmin,
+            },
+          })
+        : await tx.passwordPermission.create({
         data: {
           vault: {
             connect: {
@@ -786,7 +807,7 @@ export class PasswordVaultService {
 
           canView: dto.canView,
           canEdit: dto.canEdit,
-          canAdmin: dto.canAdmin,
+          canAdmin: delegated ? false : dto.canAdmin,
         },
       });
 
@@ -811,7 +832,7 @@ export class PasswordVaultService {
     return permission;
   }
 
-  async bulkShare(actingUserId: string, dto: BulkShareVaultDto) {
+  async bulkShare(actingUserId: string, dto: BulkShareVaultDto, delegated = false) {
     const vaultIds = dto.vaultIds;
     const userIds = [...new Set(dto.userIds ?? [])];
     const departments = [
@@ -863,9 +884,9 @@ export class PasswordVaultService {
       );
     }
 
-    await Promise.all(
-      vaultIds.map((vaultId) => this.assetCanAdmin(actingUserId, vaultId)),
-    );
+    await Promise.all(vaultIds.map((vaultId) => delegated
+      ? this.assertCanDelegateShare(actingUserId, vaultId)
+      : this.assetCanAdmin(actingUserId, vaultId)));
 
     const grants = vaultIds.flatMap((vaultId) => [
       ...userIds.map((userId) => ({
@@ -915,7 +936,7 @@ export class PasswordVaultService {
           ...grant,
           canView: dto.canView,
           canEdit: dto.canEdit,
-          canAdmin: dto.canAdmin,
+          canAdmin: delegated ? false : dto.canAdmin,
         })),
       });
       await tx.passwordAudit.createMany({
@@ -1277,6 +1298,13 @@ export class PasswordVaultService {
     const hasAdmin = vault?.permissions.some((p) => p.canAdmin);
     if (!vault || (!isOwner && !hasAdmin)) {
       throw new ForbiddenException('No tienes permiso de administración');
+    }
+  }
+
+  private async assertCanDelegateShare(userId: string, vaultId: string) {
+    const vault = await this.resolveVaultAccess(userId, vaultId);
+    if (!vault) {
+      throw new ForbiddenException('No tienes acceso a esta credencial');
     }
   }
 

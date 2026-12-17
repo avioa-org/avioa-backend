@@ -35,6 +35,9 @@ import {
 } from './dto/create-category.dto';
 import { CreateTagDto } from './dto/create-tag.dto';
 import { BulkShareVaultDto } from './dto/bulk-share-vault.dto';
+import { ModulePermissionGuard } from 'src/common/guards/module-permission.guard';
+import { RequireAction, RequireModule } from 'src/common/decorator/modules-permission.decorator';
+import { Modules } from 'src/common/enum/modules.enum';
 
 @Controller('password-vault')
 @UseGuards(JwtAuthGuard)
@@ -244,6 +247,29 @@ export class PasswordVaultController {
     @Body() dto: BulkShareVaultDto,
   ) {
     return this.passwordVaultService.bulkShare(userId, dto);
+  }
+
+  @Post('sharing-delegated/:vaultId')
+  @UseGuards(ModulePermissionGuard)
+  @RequireModule(Modules.PASSWORD_VAULT)
+  @RequireAction('share')
+  async delegatedShare(
+    @CurrentUser('userId') userId: string,
+    @Param('vaultId') vaultId: string,
+    @Body() dto: ShareVaultDto,
+  ) {
+    return this.passwordVaultService.share(userId, vaultId, dto, true);
+  }
+
+  @Post('bulk-sharing-delegated')
+  @UseGuards(ModulePermissionGuard)
+  @RequireModule(Modules.PASSWORD_VAULT)
+  @RequireAction('share')
+  async delegatedBulkShare(
+    @CurrentUser('userId') userId: string,
+    @Body() dto: BulkShareVaultDto,
+  ) {
+    return this.passwordVaultService.bulkShare(userId, dto, true);
   }
 
   @Post('category/create')
