@@ -71,6 +71,7 @@ export class FlightBlockingsController {
   @Header('Cache-Control', 'private, no-store')
   getBoard(@CurrentUser('userId') userId: string) {
     return this.service.getBoard({
+      userId,
       email: userId,
       permissions: ['flight-blockings:read', 'flight-blockings:admin'],
     });
