@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import * as XLSX from 'xlsx';
 import { isDeepStrictEqual } from 'node:util';
 import { Prisma } from '../../../generated/prisma/client';
+import { Role } from '../../../generated/prisma/enums';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { actionInput, Actor, Upload } from './contracts';
 import {
@@ -341,9 +342,14 @@ export class FlightBlockingsService {
       console.log(`[DIAGNÓSTICO] Bloqueos en BD: ${board.blocks.length}`);
       console.log(`[DIAGNÓSTICO] Alertas generadas: ${board.alerts.length}`);
 
+      const canViewZeroAvailability = actor.userId
+        ? await this.canViewZeroAvailability(actor.userId)
+        : false;
       const visibleBoard = {
         ...board,
-        blocks: board.blocks.filter((block) => block.available !== 0),
+        blocks: board.blocks.filter(
+          (block) => canViewZeroAvailability || block.available !== 0,
+        ),
       };
 
       return actor.permissions.includes('flight-blockings:admin')
@@ -355,6 +361,29 @@ export class FlightBlockingsService {
         'Error al cargar los datos del tablero.',
       );
     }
+  }
+
+  private async canViewZeroAvailability(userId: string) {
+    const [user, permission] = await Promise.all([
+      this.prisma.user.findUnique({
+        where: { userId },
+        select: { role: true },
+      }),
+      this.prisma.modulePermission.findFirst({
+        where: {
+          userId,
+          module: 'BOOK_EDIT_ALLOCATIONS_BLOCKS_COMMERCIAL',
+          canAccess: true,
+        },
+        select: { actions: true },
+      }),
+    ]);
+    return (
+      user?.role === Role.ADMIN ||
+      (!!permission &&
+        (permission.actions.length === 0 ||
+          permission.actions.includes('update')))
+    );
   }
 
   private publicBoard(

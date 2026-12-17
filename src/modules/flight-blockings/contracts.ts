@@ -120,6 +120,7 @@ export const actionInput = z.union([
 ]);
 export type Action = z.infer<typeof actionInput>;
 export interface Actor {
+  userId?: string;
   email: string;
   permissions: string[];
 }
