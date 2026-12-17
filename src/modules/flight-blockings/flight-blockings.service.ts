@@ -422,7 +422,20 @@ export class FlightBlockingsService {
           );
         return b;
       };
-      if (p.action === 'saveBlock' || p.action === 'importBlocks') {
+      if (p.action === 'updateBlockNotes') {
+        const block = requireBlock(p.blockId);
+        await tx.flightBlocking.update({
+          where: { id: block.id },
+          data: { notes: p.notes.trim(), updatedBy: by },
+        });
+        await this.event(
+          tx,
+          'update_block_notes',
+          { notes: p.notes.trim() },
+          by,
+          block.id,
+        );
+      } else if (p.action === 'saveBlock' || p.action === 'importBlocks') {
         const rows = p.action === 'saveBlock' ? [p.data] : p.rows;
         const seen = new Set<string>();
         for (const row of rows) {
@@ -477,6 +490,12 @@ export class FlightBlockingsService {
             : null;
 
           if (existingRecord) {
+            const departureChanged =
+              existingRecord?.departDate !== row.departDate;
+            const capacityChanged = existingRecord?.capacity !== row.capacity;
+            const reopenPayment = departureChanged;
+            const reopenNames = departureChanged || capacityChanged;
+
             await tx.flightBlocking.update({
               where: { id: existingRecord.id },
               data: {
@@ -487,11 +506,17 @@ export class FlightBlockingsService {
                 deletedAt: null,
                 revision: { increment: 1 },
 
-                ...(existingRecord.departDate !== row.departDate ||
-                existingRecord.capacity !== row.capacity
+                ...(reopenPayment
                   ? {
-                      // paidAt: null,
-                      // paidBy: null,
+                      paidAt: null,
+                      paidBy: null,
+                      // namesAt: null,
+                      // namesBy: null,
+                      // namesSignature: null,
+                    }
+                  : {}),
+                ...(reopenNames
+                  ? {
                       namesAt: null,
                       namesBy: null,
                       namesSignature: null,
@@ -505,6 +530,8 @@ export class FlightBlockingsService {
               {
                 data: row,
                 reopened: existingRecord.departDate !== row.departDate,
+                paymentReopened: reopenPayment,
+                namesReopened: reopenNames,
               },
               by,
               existingRecord.id,
