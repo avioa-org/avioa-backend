@@ -434,19 +434,15 @@ export class FlightBlockingsService {
         for (const row of rows) {
           const id = p.action === 'saveBlock' ? p.id : undefined;
 
-        
           const duplicate = await tx.flightBlocking.findUnique({
             where: {
               code_departDate: { code: row.code, departDate: row.departDate },
             },
           });
 
-       
           if (duplicate && duplicate.id !== id) {
             if (duplicate.deletedAt) {
-              
               if (id) {
-                
                 await tx.flightBlocking.update({
                   where: { id },
                   data: { deletedAt: new Date(), updatedBy: by },
@@ -470,35 +466,32 @@ export class FlightBlockingsService {
               );
               continue;
             } else {
-         
               throw new ConflictException(
                 `Ya existe un bloqueo activo con código "${row.code}" en la fecha ${row.departDate}.`,
               );
             }
           }
 
-       
           const existingRecord = id
             ? await tx.flightBlocking.findUnique({ where: { id } })
             : null;
 
           if (existingRecord) {
-            
             await tx.flightBlocking.update({
               where: { id: existingRecord.id },
               data: {
                 ...row,
                 source: 'manual',
-                drive: row.drive ? json(row.drive) : undefined, 
+                drive: row.drive ? json(row.drive) : undefined,
                 updatedBy: by,
-                deletedAt: null, 
+                deletedAt: null,
                 revision: { increment: 1 },
-           
+
                 ...(existingRecord.departDate !== row.departDate ||
                 existingRecord.capacity !== row.capacity
                   ? {
-                      paidAt: null,
-                      paidBy: null,
+                      // paidAt: null,
+                      // paidBy: null,
                       namesAt: null,
                       namesBy: null,
                       namesSignature: null,
@@ -517,7 +510,6 @@ export class FlightBlockingsService {
               existingRecord.id,
             );
           } else {
-         
             const created = await tx.flightBlocking.create({
               data: {
                 ...(id ? { id } : {}),
@@ -553,8 +545,8 @@ export class FlightBlockingsService {
             drive: json(data.drive),
             revision: { increment: 1 },
             updatedBy: by,
-            paidAt: null,
-            paidBy: null,
+            // paidAt: null,
+            // paidBy: null,
             namesAt: null,
             namesBy: null,
             namesSignature: null,
@@ -563,7 +555,14 @@ export class FlightBlockingsService {
         await this.event(
           tx,
           'adjust_inventory',
-          { before: block, after: data, reason: p.reason, reopened: true },
+          {
+            before: block,
+            after: data,
+            reason: p.reason,
+            reopened: true,
+            paymentReopened: false,
+            namesReopened: true,
+          },
           by,
           block.id,
         );
