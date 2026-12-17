@@ -26,7 +26,6 @@ export class DirectorioController {
   constructor(private readonly service: DirectorioService) {}
 
   @Get()
-  @RequireModule(Modules.DIRECTORY)
   findAll() {
     return this.service.findAll();
   }
@@ -85,7 +84,6 @@ export class DirectorioController {
   }
 
   @Get(':id/attachments')
-  @RequireModule(Modules.DIRECTORY)
   listAttachments(@Param('id') id: string) {
     return this.service.listAttachments(id);
   }
