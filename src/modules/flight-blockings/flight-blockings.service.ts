@@ -372,7 +372,7 @@ export class FlightBlockingsService {
       this.prisma.modulePermission.findFirst({
         where: {
           userId,
-          module: 'BOOK_EDIT_ALLOCATIONS_BLOCKS_COMMERCIAL',
+          module: 'FLIGHT_BLOCKING_NOTES',
           canAccess: true,
         },
         select: { actions: true },
