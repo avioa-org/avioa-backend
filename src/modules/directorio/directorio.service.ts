@@ -71,6 +71,7 @@ export class DirectorioService {
     return this.prisma.directorioProvider.create({
       data: {
         ...data,
+        ...(dto.id && { id: dto.id }),
         company: data.company!,
         status: data.status || 'En proceso',
       },
