@@ -705,7 +705,7 @@ function piParse(record: any, id: any, known: any = []): any {
 // Original EXT-00312 piFinalize
 function piFinalize(o: any): any {
   if (!o.origin) o.sourceIssues.push('Origen por confirmar.');
-  if (!o.dest) o.sourceIssues.push('Destino por confirmar.');
+  if (!o.dest && !o.generalPromotion) o.sourceIssues.push('Destino por confirmar.');
   if (o.periods.some((p: any) => !p.nights))
     o.sourceIssues.push('Duración por confirmar.');
   if (

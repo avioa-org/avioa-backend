@@ -7,17 +7,14 @@ import {
   Post,
   UseGuards,
 } from '@nestjs/common';
-import { RequireModule } from 'src/common/decorator/modules-permission.decorator';
-import { Modules } from 'src/common/enum/modules.enum';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
-import { ModulePermissionGuard } from 'src/common/guards/module-permission.guard';
 import { RedactorService } from './redactor.service';
 import { GenerateDraftDto } from './dto/generate-draft.dto';
 import { CurrentUser } from 'src/common/decorator/current-user.decorator';
 
 @Controller('avi-click/redactor')
-@UseGuards(JwtAuthGuard, ModulePermissionGuard)
-@RequireModule(Modules.AVI_CLICK)
+// JwtAuthGuard exige una sesión válida y una cuenta activa en la base de datos.
+@UseGuards(JwtAuthGuard)
 export class RedactorController {
   constructor(private readonly service: RedactorService) {}
 

@@ -1,3 +1,4 @@
+import { isProductBulletin, productBulletinMessage } from './product-bulletin';
 // Port of recovered pure source. Types added at the JSON boundary; no DOM/runtime execution.
 // Original EXT-00082 readImportDate
 function readImportDate(value: any): any {
@@ -19,6 +20,14 @@ function readImportDate(value: any): any {
 }
 // Original EXT-00100 validate
 let validate: any = function (o: any): any {
+  if (isProductBulletin(o)) {
+    const blockers: string[] = [];
+    if (!o.title || o.title === 'Nueva oferta sin título') blockers.push('Falta el título del boletín.');
+    if (!productBulletinMessage(o)) blockers.push('Agrega el texto comercial del boletín.');
+    if (!o.priceConfirmed) blockers.push('Producto no ha reconfirmado las tarifas para publicación.');
+    if (!o.availabilityConfirmed) blockers.push('Producto no ha confirmado cupos / disponibilidad.');
+    return { blockers, warnings: ['Boletín de varios destinos: se comparte completo; sus precios no sustituyen las tarifas individuales.'] };
+  }
   let blockers: any = [],
     warnings: any = [];
   if (!o.title || o.title === 'Nueva oferta sin título')

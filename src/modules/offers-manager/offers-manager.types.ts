@@ -81,6 +81,7 @@ export interface OfferPromotion {
 export interface Offer {
   id: string;
   title: string;
+  commercialTitle?: string;
   origin: string;
   dest: string;
   destName: string;

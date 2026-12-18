@@ -1,8 +1,10 @@
-import { build, detail } from '../../offers-query/domain/query-engine';
+import { productBulletinMessage, dailyBulletinSearch, dailyBulletinTitle } from '../domain/product-bulletin';
+import { build } from '../../offers-query/domain/query-engine';
+import { formatAdvisorMessage } from '../domain/advisor-message';
 import type { OffersWorkspaceSnapshot } from '../types/offers-manager.native.types';
 
 /** Read-only view over saved Product offers. The commercial engine owns eligibility of
- * dates, prices, options and the exact bot message; no Hunter capture is loaded. */
+ * dates, prices and options. Advisor copy has its own formatter; no Hunter capture is loaded. */
 export class ProductGalleryError extends Error {
   constructor(
     readonly status: 400 | 404,
@@ -235,6 +237,7 @@ type Option = {
 };
 type Group = {
   prioridad?: number;
+  formato?: 'boletin';
   id: string;
   fuente: 'producto';
   titulo: string;
@@ -254,6 +257,7 @@ type HotelPhoto = {
 };
 export type GalleryFilters = {
   categoria?: Category;
+  grupo?: string;
   search: string;
   destino: string;
   origen: string;
@@ -305,6 +309,7 @@ export function parseGalleryFilters(input: unknown = {}): GalleryFilters {
     'page',
     'limit',
     'categoria',
+    'grupo',
   ]);
   const limit = positiveInt(q.limit, 12, 48);
   if (![12, 24, 48].includes(limit))
@@ -317,6 +322,7 @@ export function parseGalleryFilters(input: unknown = {}): GalleryFilters {
     bad('Orden inválido.');
   return {
     ...(q.categoria ? { categoria: q.categoria as Category } : {}),
+    ...(q.grupo ? { grupo: q.grupo } : {}),
     search: q.search || '',
     destino: q.destino || '',
     origen: q.origen || '',
@@ -439,7 +445,33 @@ function approvedPhoto(g: Group, hotels: readonly HotelPhoto[]) {
 }
 const cityMatches = (c: City, value: string) =>
   !value || norm(c.codigo) === norm(value) || norm(c.nombre) === norm(value);
-function filterOptions(g: Group, o: RecordOffer, q: GalleryFilters) {
+
+/** Display buckets only: no destination, option, price or commercial message is rewritten. */
+function destinationBucket(g: Group, option: Option): string {
+  const label = str(g.destino.nombre).trim() || str(g.destino.codigo).trim();
+  if (galleryCategory(g.destino) === 'Punta Cana') {
+    if (/\briu\b/i.test(str(option.hotel.nombre)) ||
+      (!option.hotel.nombre && /\briu\b/i.test(g.titulo))) return 'RIU Punta Cana';
+    return option.dias ? `Punta Cana ${option.dias} días` : 'Punta Cana';
+  }
+  if (galleryCategory(g.destino) === 'Suramérica') {
+    const countries: [string, string[], RegExp][] = [
+      ['Argentina', ['BUE', 'EZE', 'AEP', 'BRC'], /^(argentina|buenos aires|bariloche)$/],
+      ['Brasil', ['RIO', 'GIG', 'SDU', 'GRU', 'SAO', 'FLN', 'IGU', 'SSA', 'REC', 'FOR', 'NAT', 'MCZ'], /^(brasil|rio de janeiro|sao paulo|salvador|florianopolis)$/],
+      ['Bolivia', ['LPB', 'VVI'], /^(bolivia|la paz|santa cruz)$/],
+      ['Chile', ['SCL'], /^(chile|santiago de chile)$/],
+      ['Ecuador', ['UIO', 'GYE'], /^(ecuador|quito|guayaquil)$/],
+      ['Perú', ['LIM', 'CUZ'], /^(peru|lima|cusco|cuzco)$/],
+      ['Uruguay', ['MVD', 'PDP'], /^(uruguay|montevideo|punta del este)$/],
+      ['Paraguay', ['ASU'], /^(paraguay|asuncion)$/],
+    ];
+    return countries.find(([, codes]) => codes.includes(str(g.destino.codigo).toUpperCase()))?.[0] ||
+      countries.find(([, , pattern]) => pattern.test(norm(label)))?.[0] || label;
+  }
+  return label;
+}
+
+function filterOptions(g: Group, o: RecordOffer, q: GalleryFilters, includeGroup = true) {
   if (q.categoria && galleryCategory(g.destino) !== q.categoria) return [];
   if (
     !cityMatches(g.origen, q.origen) ||
@@ -450,6 +482,7 @@ function filterOptions(g: Group, o: RecordOffer, q: GalleryFilters) {
   const words = norm(q.search).split(' ').filter(Boolean);
   const common = [
     o.id,
+    o.title,
     g.titulo,
     g.destino.nombre,
     g.destino.codigo,
@@ -467,6 +500,7 @@ function filterOptions(g: Group, o: RecordOffer, q: GalleryFilters) {
     .join(' ');
   return g.options.filter(
     (option) =>
+      (!includeGroup || !q.grupo || norm(destinationBucket(g, option)) === norm(q.grupo)) &&
       (!q.regimen || norm(q.regimen) === norm(option.regimen)) &&
       words.every((word) =>
         norm(
@@ -492,6 +526,33 @@ function filterOptions(g: Group, o: RecordOffer, q: GalleryFilters) {
         ).includes(word),
       ),
   );
+}
+
+function bulletinMatchesGallery(g: Group, o: RecordOffer, q: GalleryFilters) {
+  return g.formato === 'boletin' && (!q.categoria || q.categoria === 'Otros') &&
+    cityMatches(g.origen, q.origen) && cityMatches(g.destino, q.destino) &&
+    (!q.tipo || q.tipo === 'otro') && !q.grupo && !q.regimen &&
+    (!q.search || (dailyBulletinSearch(q.search) && dailyBulletinTitle(g.titulo)) ||
+      norm(q.search).split(' ').every(word => norm(str(o.title) + ' ' + g.titulo + ' ' + productBulletinMessage(o)).includes(word)));
+}
+
+function destinationSummaries(entries: { group: Group; options: Option[] }[]) {
+  const buckets = new Map<string, { label: string; offers: Set<string>; options: Option[] }>();
+  for (const { group, options } of entries) for (const option of options) {
+    const label = destinationBucket(group, option);
+    if (!label) continue;
+    const key = norm(label);
+    if (!buckets.has(key)) buckets.set(key, { label, offers: new Set(), options: [] });
+    const bucket = buckets.get(key)!;
+    bucket.offers.add(group.id);
+    bucket.options.push(option);
+  }
+  return [...buckets.values()].sort((a, b) => a.label.localeCompare(b.label, 'es', { numeric: true })).map((bucket) => ({
+    value: bucket.label,
+    label: bucket.label,
+    offerCount: bucket.offers.size,
+    prices: pricesFor(bucket.options),
+  }));
 }
 function cityChoices(groups: Group[], key: 'origen' | 'destino') {
   const choices = new Map<string, string>();
@@ -522,8 +583,10 @@ function summary(
   return {
     id: g.id,
     code: o.id,
-    title: g.titulo,
-    description: short(str(o.description).trim(), 480),
+    // This gallery is for employees; customer messages keep the commercial title.
+    title: str(o.title).trim() || g.titulo,
+    ...(g.formato === 'boletin' ? { format: 'boletin' as const } : {}),
+    description: short(g.formato === 'boletin' ? productBulletinMessage(o) : str(o.description).trim(), 480),
     category: galleryCategory(g.destino),
     highlighted: (g.prioridad || 0) > 0,
     priority: g.prioridad || 0,
@@ -562,10 +625,11 @@ function compareSummary(
   a: ReturnType<typeof summary>,
   b: ReturnType<typeof summary>,
   order: Order,
+  dailyBulletins: ReadonlySet<string>,
 ) {
   const byTitle = () =>
     a.title.localeCompare(b.title, 'es') || a.id.localeCompare(b.id);
-  if (order === 'relevancia') return b.priority - a.priority || byTitle();
+  if (order === 'relevancia') return Number(dailyBulletins.has(b.id)) - Number(dailyBulletins.has(a.id)) || b.priority - a.priority || byTitle();
   if (order === 'nombre') return byTitle();
   if (order === 'salida')
     return (
@@ -603,19 +667,25 @@ export function listProductGallery(
 ) {
   const q = parseGalleryFilters(input),
     { groups, byId } = modelFor(snapshot, now);
+  // Renaming an internal label must not change the daily bulletin's relevance.
+  const dailyBulletins = new Set(groups.filter(g => g.formato === 'boletin' && dailyBulletinTitle(g.titulo)).map(g => g.id));
   const facets = {
     destinations: cityChoices(groups, 'destino'),
     origins: cityChoices(groups, 'origen'),
     regimes: unique(groups.flatMap((g) => g.options.map((o) => o.regimen))),
     types: unique(groups.map((g) => g.tipo)),
   };
+  // The complete filtered dataset, independent of page and the selected bucket.
+  const destinations = destinationSummaries(groups.map((g) => ({
+    group: g, options: filterOptions(g, byId.get(g.id)!, q, false),
+  })));
   const rows = groups
     .flatMap((g) => {
       const o = byId.get(g.id)!;
       const options = filterOptions(g, o, q);
-      return options.length ? [summary(g, o, options, hotels)] : [];
+      return options.length || bulletinMatchesGallery(g, o, q) ? [summary(g, o, options, hotels)] : [];
     })
-    .sort((a, b) => compareSummary(a, b, q.orden));
+    .sort((a, b) => compareSummary(a, b, q.orden, dailyBulletins));
   const pageCount = Math.ceil(rows.length / q.limit),
     page = Math.min(q.page, Math.max(1, pageCount));
   return {
@@ -625,6 +695,7 @@ export function listProductGallery(
     limit: q.limit,
     pageCount,
     facets,
+    destinationSummaries: destinations,
     items: rows.slice((page - 1) * q.limit, page * q.limit),
   };
 }
@@ -651,7 +722,7 @@ export function readProductGallery(
   if (typeof id !== 'string' || !safeId.test(id))
     bad('Identificador de oferta inválido.');
   const q = parseGalleryDetailFilters(input),
-    { model, groups, byId } = modelFor(snapshot, now);
+    { groups, byId } = modelFor(snapshot, now);
   const g = groups.find((x) => x.id === id),
     o = byId.get(id);
   if (!g || !o) return missing();
@@ -660,21 +731,15 @@ export function readProductGallery(
   const pageSize = 50,
     optionsPageCount = Math.ceil(g.options.length / pageSize),
     page = Math.min(q.page, Math.max(1, optionsPageCount));
-  // Same function, same group and option ID as GET /ofertas-api/ofertas/:id/mensaje.
-  // Do not use the editor preview or the search endpoint that appends alternatives.
-  const message = detail(
-    model,
-    id,
-    q.opcion
-      ? { fuente: 'producto', opcion: q.opcion }
-      : { fuente: 'producto' },
-    'mensaje',
-  ).mensaje_whatsapp;
+  // Reuse eligible commercial options, but format the employee copy separately from the bot API.
+  // Use all options for the complete message, regardless of the summaries pagination.
+  const message = formatAdvisorMessage(o, selected ? [selected] : g.options);
   return {
     id: g.id,
     code: o.id,
-    title: g.titulo,
-    description: str(o.description),
+    title: str(o.title).trim() || g.titulo,
+    ...(g.formato === 'boletin' ? { format: 'boletin' as const } : {}),
+    description: g.formato === 'boletin' ? '' : str(o.description),
     revision: snapshot.revision,
     dates: galleryDates(g.options),
     message,

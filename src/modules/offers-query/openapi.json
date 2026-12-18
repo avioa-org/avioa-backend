@@ -3106,8 +3106,15 @@
             }
           },
           "precio_desde": {
-            "$ref": "#/components/schemas/Precio",
-            "description": "Precio de la primera opción recomendada. Otras habitaciones o condiciones pueden tener precios diferentes."
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Precio"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Tarifa de la primera opción; null en boletines, que no tienen una tarifa única."
           },
           "opciones": {
             "type": "array",
@@ -3136,6 +3143,13 @@
               "titulo",
               "mensaje_whatsapp"
             ]
+          },
+          "formato": {
+            "type": "string",
+            "enum": [
+              "boletin"
+            ],
+            "description": "Boletín de Producto: compartir comercial.mensaje_whatsapp íntegro, sin convertirlo en tarifas individuales."
           }
         },
         "required": [
@@ -3289,8 +3303,15 @@
             }
           },
           "precio_desde": {
-            "$ref": "#/components/schemas/Precio",
-            "description": "Precio de la primera opción recomendada. Otras habitaciones o condiciones pueden tener precios diferentes."
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Precio"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Tarifa de la primera opción; null en boletines, que no tienen una tarifa única."
           },
           "opciones": {
             "type": "array",
@@ -3328,6 +3349,13 @@
           },
           "snapshot": {
             "type": "string"
+          },
+          "formato": {
+            "type": "string",
+            "enum": [
+              "boletin"
+            ],
+            "description": "Boletín de Producto: compartir comercial.mensaje_whatsapp íntegro, sin convertirlo en tarifas individuales."
           }
         },
         "required": [

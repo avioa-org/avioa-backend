@@ -67,10 +67,19 @@ suite('Real isolated PostgreSQL CAS/history integration', () => {
     expect(out.filter(x=>x.status==='fulfilled')).toHaveLength(1);expect(out.filter(x=>x.status==='rejected')).toHaveLength(1);
     expect(await prisma.offersAuditHistory.count()).toBe(2);expect((await prisma.offersWorkspaceState.findUniqueOrThrow({where:{id:1}})).revision).toBe(2);
   });
-  it('I-026/T-004 import versus edit cannot lose either committed revision',async()=>{
+  it.each(['import-first','native-first'])('I-026/T-004 import versus edit preserves committed work: %s',async order=>{
     const before=await native.getSnapshot(admin);
-    const out=await Promise.allSettled([native.commitImport(admin,{revision:1,records:[{title:'Otra oferta fixture',text:'Hotel fixture desde $1.200.000'}],selected:[0]}),native.saveSnapshot(admin,{expectedRevision:1,payload:{...before.payload,offers:before.payload.offers.map(o=>({...o,notes:'concurrent edit'}))}})]);
-    expect(out.filter(x=>x.status==='fulfilled')).toHaveLength(1);expect(await prisma.offersAuditHistory.count()).toBe(2);
+    const importing=()=>native.commitImport(admin,{revision:1,records:[{title:'Otra oferta fixture',text:'Hotel fixture desde $1.200.000'}],selected:[0]});
+    const editing=()=>native.saveSnapshot(admin,{expectedRevision:1,payload:{...before.payload,offers:before.payload.offers.map(o=>({...o,notes:'concurrent edit'}))}});
+    if(order==='import-first'){
+      const imported=await importing(),saved=await editing();
+      expect(saved.revision).toBe(3);expect(await prisma.offersAuditHistory.count()).toBe(3);
+      expect(saved.payload.offers.some(o=>o.id===imported.created[0])).toBe(true);
+      expect(saved.payload.offers.find(o=>o.id==='PRD-FIXTURE')!.notes).toBe('concurrent edit');
+    }else{
+      await editing();await expect(importing()).rejects.toMatchObject({status:409});
+      expect(await prisma.offersAuditHistory.count()).toBe(2);
+    }
   });
   it('T-004 rollback on history failure leaves state and sequence unchanged',async()=>{
     await prisma.$executeRawUnsafe("CREATE OR REPLACE FUNCTION reject_offers_fixture() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic history failure'; END $$");
