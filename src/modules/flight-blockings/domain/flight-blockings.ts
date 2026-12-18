@@ -211,7 +211,10 @@ export function summarizeBlocks(
           links.some((l) => l.serviceId === s.id && l.blockId === b.id)),
     );
     unresolved += new Set(unlinked.map((s) => s.avi || s.id)).size;
-    const movement = b.drive
+    // La capacidad guardada en el portal es la fuente vigente cuando existe.
+    // El saldo Drive solo sirve como respaldo para registros sin capacidad.
+    const usesDriveInventory = b.capacity === null && !!b.drive;
+    const movement = usesDriveInventory
       ? driveMovement(
           b.drive!,
           units.map((u) => ({ ...u, services: groups.get(u.avi) || [] })),
@@ -226,7 +229,10 @@ export function summarizeBlocks(
     const inventoryIssues = [
       ...(movement?.issues || []),
       ...unlinked
-        .filter((s) => !b.drive || afterCutover(s, b.drive.at) !== false)
+        .filter(
+          (s) =>
+            !usesDriveInventory || afterCutover(s, b.drive!.at) !== false,
+        )
         .map((s) => ({
           avi: s.avi || s.id,
           reason:
