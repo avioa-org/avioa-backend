@@ -23,6 +23,7 @@ import {
   afterCutover,
   driveInventorySignature,
   parseDriveBlocks,
+  preserveRemainingDrive,
 } from './domain/flight-blocking-drive';
 import {
   Block,
@@ -504,10 +505,23 @@ export class FlightBlockingsService {
                   data: { deletedAt: new Date(), updatedBy: by },
                 });
               }
-              await tx.flightBlocking.update({
+              const incomingDrive = row.drive ?? duplicate.drive;
+              const restoredDrive =
+                preserveRemainingDrive(duplicate.drive, incomingDrive) ??
+                (incomingDrive &&
+                typeof incomingDrive === 'object' &&
+                !Array.isArray(incomingDrive)
+                  ? {
+                      ...incomingDrive,
+                      available: row.capacity,
+                      inventoryMode: 'total',
+                    }
+                  : undefined);
+              const restored = await tx.flightBlocking.update({
                 where: { id: duplicate.id },
                 data: {
                   ...row,
+                  ...(restoredDrive ? { drive: json(restoredDrive) } : {}),
                   deletedAt: null,
                   updatedBy: by,
                   revision: { increment: 1 },
@@ -516,7 +530,19 @@ export class FlightBlockingsService {
               await this.event(
                 tx,
                 'restore_block',
-                { data: row },
+                {
+                  data: row,
+                  before: {
+                    capacity: duplicate.capacity,
+                    drive: duplicate.drive,
+                  },
+                  after: {
+                    capacity: restored.capacity,
+                    drive: restored.drive,
+                  },
+                  paymentReopened: false,
+                  namesReopened: false,
+                },
                 by,
                 duplicate.id,
               );
@@ -543,7 +569,8 @@ export class FlightBlockingsService {
           const incomingDrive = row.drive ?? existingDrive;
 
           const updatedDrive =
-            (capacityChanged || !existingDrive) &&
+            preserveRemainingDrive(existingDrive, incomingDrive) ??
+            ((capacityChanged || !existingDrive) &&
             row.capacity !== null &&
             row.capacity !== undefined &&
             incomingDrive &&
@@ -564,7 +591,7 @@ export class FlightBlockingsService {
                     ...incomingDrive,
                     inventoryMode: 'total',
                   }
-                : incomingDrive;
+                : incomingDrive);
 
             await tx.flightBlocking.update({
               where: { id: existingRecord.id },
@@ -1291,3 +1318,4 @@ export class FlightBlockingsService {
     console.log(`Reservas de vuelo sincronizadas correctamente desde Webhook.`);
   }
 }
+

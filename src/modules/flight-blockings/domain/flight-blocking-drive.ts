@@ -13,6 +13,27 @@ export type DriveBalance = {
   adjustmentReason?: string;
 };
 
+export function preserveRemainingDrive(
+  existing: unknown,
+  incoming: unknown,
+): Record<string, unknown> | null {
+  if (!existing || typeof existing !== 'object' || Array.isArray(existing))
+    return null;
+  const saved = existing as Record<string, unknown>;
+  if (saved.inventoryMode !== 'remaining') return null;
+  const edit =
+    incoming && typeof incoming === 'object' && !Array.isArray(incoming)
+      ? (incoming as Record<string, unknown>)
+      : null;
+
+  // El saldo conciliado se modifica mediante adjustDriveInventory.
+  // Guardar o restaurar una ficha puede actualizar el precio, no su corte.
+  return {
+    ...saved,
+    ...(edit?.price !== undefined ? { price: edit.price } : {}),
+  };
+}
+
 export function driveInventorySignature(data: BlockData) {
   return JSON.stringify([
     data.code,
@@ -249,6 +270,14 @@ export function driveMovement(
         });
       }
     }
+  if (!Number.isSafeInteger(drive.available) || drive.available < 0) {
+    pending++;
+    issues.push({
+      avi: '',
+      reason:
+        'Saldo inicial de inventario inválido. Concilia los cupos antes de ofrecer disponibilidad.',
+    });
+  }
   return {
     net,
     pending,
@@ -256,3 +285,4 @@ export function driveMovement(
     available: pending ? null : drive.available - net,
   };
 }
+
