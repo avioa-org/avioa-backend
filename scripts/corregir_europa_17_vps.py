@@ -3,7 +3,8 @@
 
 Fuente verificada: reviewed-product-structures.json, backend commit
 2f4d9c600d37c92408c4ea6aa596d6b4995fe4fa: enero 23-8 feb;
-agosto 21-6 sep / 28-13 sep; todos los periodos con 15 noches.
+Todos los periodos comerciales indican 15 noches. P14 conserva la ultima
+edicion de Producto, confirmada el 18/12/2026; no se restaura la fuente antigua.
 No cambia el programa instalado ni ejecuta busquedas o sincronizaciones.
 """
 import argparse
@@ -63,7 +64,6 @@ def plan(payload, now):
 
     targets = [
         (OFFER + "-P2", "2027-01-23", "2027-01-08", "end", "2027-02-08"),
-        (OFFER + "-P14", "2027-09-28", "2027-09-13", "start", "2027-08-28"),
     ]
     for pid, start, end, field, correct in targets:
         p = by_id.get(pid)
@@ -80,22 +80,22 @@ def plan(payload, now):
                 matched += 1
             elif pair == (good_start, good_end):
                 matched += 1
-        exigir(matched > 0, f"Las fechas de {pid} cambiaron. Revisar antes de editar.")
-
-    # No inferimos duraciones ni corregimos automaticamente otras fechas.
-    for p in periods:
-        exigir(type(p.get("nights")) is int and p["nights"] == 15,
-               f"Duracion inesperada en {p.get('id')}; sin cambios.")
-        for location, d in fechas(p):
-            if d.get("start") and d.get("end"):
-                try:
-                    days = (date.fromisoformat(d["end"]) - date.fromisoformat(d["start"])).days + 1
-                except (TypeError, ValueError):
-                    raise Detenido(f"Fecha invalida en {p['id']} {location}.") from None
-                exigir(days == 17, f"Otra duracion por revisar en {p['id']} {location}: {days} dias.")
+        # Si Producto ya cambio este periodo por otras fechas, se conserva.
+        # Solo se modifica la pareja invertida exacta y previamente verificada.
     if changes:
         offer["updatedAt"] = now
     return after, changes
+
+
+def mostrar_periodos(payload):
+    offer = next(o for o in payload["offers"] if o.get("id") == OFFER)
+    print("ESTADO ACTUAL (se conservan las fechas nuevas de Producto):")
+    for p in offer["periods"]:
+        if p.get("id") not in (OFFER+"-P2", OFFER+"-P8", OFFER+"-P14"):
+            continue
+        print(p["id"], "|", p.get("nights"), "noches")
+        for location, d in fechas(p):
+            print(" ", location, "|", d.get("start") or "sin fecha", "->", d.get("end") or "sin fecha")
 
 
 def pg(sql):
@@ -174,8 +174,9 @@ def main():
     after, changes = plan(original, now)
     print("OFERTA:", OFFER, "| REVISION:", before["revision"])
     print(json.dumps(changes, ensure_ascii=False, indent=2))
+    mostrar_periodos(after)
     if not changes:
-        print("Los tres ajustes ya estan aplicados. Sin escrituras.")
+        print("No quedan valores antiguos coincidentes por corregir. Sin escrituras.")
         return 0
     if not args.aplicar:
         print("VISTA PREVIA. Para guardar, ejecutar con --aplicar.")
@@ -203,9 +204,10 @@ def main():
     if current["revision"] == before["revision"] + 1:
         exigir(actual == after, "El resultado no coincide con el ajuste preparado.")
     else:
-        print("Hubo un guardado posterior; los tres ajustes siguen correctos.")
+        print("Hubo un guardado posterior; no reaparecieron los valores antiguos.")
     print("CORRECCION APLICADA Y VERIFICADA. Revision:", current["revision"])
-    print("Europa: 17 dias / 15 noches. Fechas corregidas y cambio registrado en el historial.")
+    print("P8: 15 noches. Solo se corrigen fechas antiguas coincidentes de P2; P14 se conserva.")
+    print("Cambio registrado en el historial. Las fechas nuevas de Producto no se sobrescriben.")
     print("Sin reinicios, cambios de precios ni busquedas externas.")
     return 0
 
@@ -228,12 +230,11 @@ class Tests(unittest.TestCase):
         original = copy.deepcopy(data)
         result, changes = plan(data, "2026-12-18T17:00:00.000Z")
         self.assertEqual(data, original)
-        self.assertEqual(len(changes), 3)
+        self.assertEqual(len(changes), 2)
         expected = copy.deepcopy(original)
         o = expected["offers"][1]
         o["periods"][0]["end"] = "2027-02-08"
         o["periods"][1]["nights"] = 15
-        o["periods"][2]["extraDates"][0]["start"] = "2027-08-28"
         o["updatedAt"] = "2026-12-18T17:00:00.000Z"
         self.assertEqual(result, expected)
 
@@ -243,18 +244,22 @@ class Tests(unittest.TestCase):
         self.assertEqual(changes, [])
         self.assertEqual(first, second)
 
-    def test_unexpected_date_blocks_entire_plan(self):
+    def test_new_product_date_is_preserved_while_other_fix_proceeds(self):
         data = fixture()
         data["offers"][1]["periods"][0]["end"] = "2027-03-08"
-        with self.assertRaises(Detenido):
-            plan(data, "now")
+        result, changes = plan(data, "now")
+        self.assertEqual(result["offers"][1]["periods"][0]["end"], "2027-03-08")
+        self.assertEqual(result["offers"][1]["periods"][1]["nights"], 15)
+        self.assertEqual(len(changes), 1)
         self.assertEqual(data["offers"][1]["periods"][1]["nights"], 14)
 
-    def test_other_invalid_duration_blocks(self):
+    def test_latest_p14_dates_preserved_even_if_calendar_days_differ(self):
         data = fixture()
-        data["offers"][1]["periods"].append({"id": "other", "nights": 15, "start": "2027-01-01", "end": "2027-01-02"})
-        with self.assertRaises(Detenido):
-            plan(data, "now")
+        p14 = data["offers"][1]["periods"][2]
+        p14["extraDates"][0].update(start="2027-09-28", end="2027-10-13", sourceText="04/09/2027 al 20/09/2027")
+        result, changes = plan(data, "now")
+        self.assertEqual(result["offers"][1]["periods"][2], p14)
+        self.assertEqual(len(changes), 2)
 
     def test_wrong_nights_and_duplicate_offer_block(self):
         data = fixture()
@@ -268,14 +273,14 @@ class Tests(unittest.TestCase):
 
     def test_unresolved_source_dates_repaired_resolved_evidence_preserved(self):
         data = fixture()
-        p = data["offers"][1]["periods"][2]
-        historical = {"start": "2027-09-28", "end": "2027-09-13", "resolvedKey": "historico"}
-        p["sourceDates"] = [copy.deepcopy(historical), {"start": "2027-09-28", "end": "2027-09-13"}]
+        p = data["offers"][1]["periods"][0]
+        historical = {"start": "2027-01-23", "end": "2027-01-08", "resolvedKey": "historico"}
+        p["sourceDates"] = [copy.deepcopy(historical), {"start": "2027-01-23", "end": "2027-01-08"}]
         result, changes = plan(data, "now")
-        dates = result["offers"][1]["periods"][2]["sourceDates"]
+        dates = result["offers"][1]["periods"][0]["sourceDates"]
         self.assertEqual(dates[0], historical)
-        self.assertEqual(dates[1]["start"], "2027-08-28")
-        self.assertEqual(len(changes), 4)
+        self.assertEqual(dates[1]["end"], "2027-02-08")
+        self.assertEqual(len(changes), 3)
 
     def test_commit_uses_shared_lock_cas_and_atomic_history(self):
         before = {"revision": 12, "payload": json.dumps(fixture())}
