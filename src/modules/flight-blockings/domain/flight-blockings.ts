@@ -211,7 +211,10 @@ export function summarizeBlocks(
           links.some((l) => l.serviceId === s.id && l.blockId === b.id)),
     );
     unresolved += new Set(unlinked.map((s) => s.avi || s.id)).size;
-    const movement = b.drive
+    const usesRemainingInventory =
+      !!b.drive && b.drive.inventoryMode !== 'total';
+
+    const movement = usesRemainingInventory && b.drive
       ? driveMovement(
           b.drive!,
           units.map((u) => ({ ...u, services: groups.get(u.avi) || [] })),
@@ -226,7 +229,9 @@ export function summarizeBlocks(
     const inventoryIssues = [
       ...(movement?.issues || []),
       ...unlinked
-        .filter((s) => !b.drive || afterCutover(s, b.drive.at) !== false)
+        .filter((s) => !usesRemainingInventory ||
+          !b.drive ||
+          afterCutover(s, b.drive.at) !== false)
         .map((s) => ({
           avi: s.avi || s.id,
           reason:
@@ -245,7 +250,7 @@ export function summarizeBlocks(
       reservations: groups.size,
       available: movement
         ? movement.available
-        : b.capacity === null
+        : b.capacity === null || (!usesRemainingInventory && !!b.drive && unresolved > 0)
           ? null
           : b.capacity - sold,
       oversold: movement

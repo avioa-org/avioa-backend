@@ -481,6 +481,15 @@ export class FlightBlockingsService {
         for (const row of rows) {
           const id = p.action === 'saveBlock' ? p.id : undefined;
 
+          if (p.action === 'saveBlock' && id) {
+            if (p.revision === undefined) {
+              throw new ConflictException(
+                'Actualiza el bloqueo antes de guardar.',
+              );
+            }
+            requireBlock(id, p.revision);
+          }
+
           const duplicate = await tx.flightBlocking.findUnique({
             where: {
               code_departDate: { code: row.code, departDate: row.departDate },
@@ -530,12 +539,39 @@ export class FlightBlockingsService {
             const reopenPayment = departureChanged;
             const reopenNames = departureChanged || capacityChanged;
 
+          const existingDrive = existingRecord.drive;
+          const incomingDrive = row.drive ?? existingDrive;
+
+          const updatedDrive =
+            (capacityChanged || !existingDrive) &&
+            row.capacity !== null &&
+            row.capacity !== undefined &&
+            incomingDrive &&
+            typeof incomingDrive === 'object' &&
+            !Array.isArray(incomingDrive)
+              ? {
+                  ...incomingDrive,
+                  inventoryMode: 'total',
+                }
+              : existingDrive &&
+                  typeof existingDrive === 'object' &&
+                  !Array.isArray(existingDrive) &&
+                  existingDrive.inventoryMode === 'total' &&
+                  incomingDrive &&
+                  typeof incomingDrive === 'object' &&
+                  !Array.isArray(incomingDrive)
+                ? {
+                    ...incomingDrive,
+                    inventoryMode: 'total',
+                  }
+                : incomingDrive;
+
             await tx.flightBlocking.update({
               where: { id: existingRecord.id },
               data: {
                 ...row,
                 source: 'manual',
-                drive: row.drive ? json(row.drive) : undefined,
+                drive: updatedDrive ? json(updatedDrive) : undefined,
                 updatedBy: by,
                 deletedAt: null,
                 revision: { increment: 1 },
@@ -576,6 +612,17 @@ export class FlightBlockingsService {
                 ...(id ? { id } : {}),
                 ...row,
                 source: 'manual',
+                ...(row.drive &&
+                typeof row.drive === 'object' &&
+                !Array.isArray(row.drive)
+                  ? {
+                      drive: json({
+                        ...row.drive,
+                        available: row.capacity,
+                        inventoryMode: 'total',
+                      }),
+                    }
+                  : {}),
                 updatedBy: by,
               },
             });
