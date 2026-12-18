@@ -23,6 +23,7 @@ import {
   afterCutover,
   driveInventorySignature,
   parseDriveBlocks,
+  preserveRemainingDrive,
 } from './domain/flight-blocking-drive';
 import {
   Block,
@@ -506,7 +507,8 @@ export class FlightBlockingsService {
               }
               const incomingDrive = row.drive ?? duplicate.drive;
               const restoredDrive =
-                incomingDrive &&
+                preserveRemainingDrive(duplicate.drive, incomingDrive) ??
+                (incomingDrive &&
                 typeof incomingDrive === 'object' &&
                 !Array.isArray(incomingDrive)
                   ? {
@@ -514,7 +516,7 @@ export class FlightBlockingsService {
                       available: row.capacity,
                       inventoryMode: 'total',
                     }
-                  : undefined;
+                  : undefined);
               const restored = await tx.flightBlocking.update({
                 where: { id: duplicate.id },
                 data: {
@@ -567,7 +569,8 @@ export class FlightBlockingsService {
           const incomingDrive = row.drive ?? existingDrive;
 
           const updatedDrive =
-            (capacityChanged || !existingDrive) &&
+            preserveRemainingDrive(existingDrive, incomingDrive) ??
+            ((capacityChanged || !existingDrive) &&
             row.capacity !== null &&
             row.capacity !== undefined &&
             incomingDrive &&
@@ -588,7 +591,7 @@ export class FlightBlockingsService {
                     ...incomingDrive,
                     inventoryMode: 'total',
                   }
-                : incomingDrive;
+                : incomingDrive);
 
             await tx.flightBlocking.update({
               where: { id: existingRecord.id },
@@ -1315,3 +1318,4 @@ export class FlightBlockingsService {
     console.log(`Reservas de vuelo sincronizadas correctamente desde Webhook.`);
   }
 }
+
