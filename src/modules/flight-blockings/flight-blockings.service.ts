@@ -504,10 +504,22 @@ export class FlightBlockingsService {
                   data: { deletedAt: new Date(), updatedBy: by },
                 });
               }
-              await tx.flightBlocking.update({
+              const incomingDrive = row.drive ?? duplicate.drive;
+              const restoredDrive =
+                incomingDrive &&
+                typeof incomingDrive === 'object' &&
+                !Array.isArray(incomingDrive)
+                  ? {
+                      ...incomingDrive,
+                      available: row.capacity,
+                      inventoryMode: 'total',
+                    }
+                  : undefined;
+              const restored = await tx.flightBlocking.update({
                 where: { id: duplicate.id },
                 data: {
                   ...row,
+                  ...(restoredDrive ? { drive: json(restoredDrive) } : {}),
                   deletedAt: null,
                   updatedBy: by,
                   revision: { increment: 1 },
@@ -516,7 +528,19 @@ export class FlightBlockingsService {
               await this.event(
                 tx,
                 'restore_block',
-                { data: row },
+                {
+                  data: row,
+                  before: {
+                    capacity: duplicate.capacity,
+                    drive: duplicate.drive,
+                  },
+                  after: {
+                    capacity: restored.capacity,
+                    drive: restored.drive,
+                  },
+                  paymentReopened: false,
+                  namesReopened: false,
+                },
                 by,
                 duplicate.id,
               );

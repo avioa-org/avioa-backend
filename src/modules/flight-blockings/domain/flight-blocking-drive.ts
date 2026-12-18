@@ -249,6 +249,14 @@ export function driveMovement(
         });
       }
     }
+  if (!Number.isSafeInteger(drive.available) || drive.available < 0) {
+    pending++;
+    issues.push({
+      avi: '',
+      reason:
+        'Saldo inicial de inventario inválido. Concilia los cupos antes de ofrecer disponibilidad.',
+    });
+  }
   return {
     net,
     pending,
