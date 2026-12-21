@@ -434,7 +434,8 @@ model User {
   passwordAudits               PasswordAudit[]
   reactions                    FeedReaction[]
   comments                     FeedComment[]
-  recognizedPosts              FeedPost[]            @relation("RecognizedUser")
+  recognizedPosts              FeedPost[]               @relation("RecognizedUser")
+  feedPostRecognitions         FeedPostRecognizedUser[]
   feedPosts                    FeedPost[]
   knowledgeFolders             KnowledgeFolder[]
   knowledgeFiles               KnowledgeFile[]
@@ -1152,13 +1153,27 @@ model FeedPost {
   comments  FeedComment[]
 
   // PARA RECONOCIMIENTS: A QUIEN SE RECONOCE
-  recognizedUserId String?          @map("recognized_user_id")
-  recognizedUser   User?            @relation("RecognizedUser", fields: [recognizedUserId], references: [userId])
+  recognizedUserId String?                  @map("recognized_user_id")
+  recognizedUser   User?                    @relation("RecognizedUser", fields: [recognizedUserId], references: [userId])
+  recognizedUsers  FeedPostRecognizedUser[]
   attachments      FeedAttachment[]
 
   @@index([createdAt])
   @@index([type])
   @@map("feed_post")
+}
+
+model FeedPostRecognizedUser {
+  postId    String   @map("post_id")
+  userId    String   @map("user_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  post FeedPost @relation(fields: [postId], references: [feedPostId], onDelete: Cascade)
+  user User     @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
+  @@id([postId, userId])
+  @@index([userId])
+  @@map("feed_post_recognized_user")
 }
 
 model FeedAttachment {

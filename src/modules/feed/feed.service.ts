@@ -11,7 +11,11 @@ import { CreateReactionDto } from './dto/create-reaction.dto';
 import { CreateCommentDto } from './dto/create-comment.dto';
 import { UpdatePostDto } from './dto/update-post.dto';
 import { FeedGateway } from './feed.gateway';
-import { MappedAttachment, ReactionPayload } from './types/feed.types';
+import {
+  MappedAttachment,
+  MappedAuthor,
+  ReactionPayload,
+} from './types/feed.types';
 import { AttachmentInputDto, PresignAttachmentDto } from './dto/attachment.dto';
 import { StorageService } from 'src/infrastructure/storage/storage.service';
 import { randomUUID } from 'crypto';
@@ -21,6 +25,11 @@ const AUTHOR_SELECT = {
   name: true,
   avatarUrl: true,
   role: true,
+} as const;
+
+const RECOGNIZED_USERS_INCLUDE = {
+  orderBy: { createdAt: 'asc' },
+  include: { user: { select: AUTHOR_SELECT } },
 } as const;
 
 const REACTION_SELECT = {
@@ -55,6 +64,7 @@ export class FeedService {
       include: {
         author: { select: AUTHOR_SELECT },
         recognizedUser: { select: AUTHOR_SELECT },
+        recognizedUsers: RECOGNIZED_USERS_INCLUDE,
         attachments: true,
         _count: { select: { reactions: true } },
         reactions: REACTION_SELECT,
@@ -92,6 +102,7 @@ export class FeedService {
       include: {
         author: { select: AUTHOR_SELECT },
         recognizedUser: { select: AUTHOR_SELECT },
+        recognizedUsers: RECOGNIZED_USERS_INCLUDE,
         attachments: true,
         _count: { select: { reactions: true } },
         reactions: REACTION_SELECT,
@@ -118,8 +129,15 @@ export class FeedService {
   }
 
   async create(dto: CreatePostDto, user: ICurrentUser) {
-    if (dto.type === 'RECOGNITION' && !dto.recognizedUserId) {
+    const recognizedUserIds =
+      dto.type === 'RECOGNITION' ? this.resolveRecognizedUserIds(dto) : [];
+
+    if (dto.type === 'RECOGNITION' && recognizedUserIds.length === 0) {
       throw new ForbiddenException('Debes indicar a quién reconoces');
+    }
+
+    if (dto.type === 'RECOGNITION') {
+      await this.ensureUsersExist(recognizedUserIds);
     }
 
     this.assertOwnedKeys(dto.attachments, user.userId);
@@ -130,7 +148,17 @@ export class FeedService {
         type: dto.type,
         content: dto.content,
         images: dto.images ?? [],
-        recognizedUserId: dto.recognizedUserId ?? null,
+        recognizedUserId:
+          dto.type === 'RECOGNITION'
+            ? (recognizedUserIds[0] ?? null)
+            : (dto.recognizedUserId ?? null),
+        ...(recognizedUserIds.length > 0
+          ? {
+              recognizedUsers: {
+                create: recognizedUserIds.map((userId) => ({ userId })),
+              },
+            }
+          : {}),
         attachments: {
           create: (dto.attachments ?? []).map((a) => ({
             type: a.type,
@@ -146,6 +174,7 @@ export class FeedService {
       include: {
         author: { select: AUTHOR_SELECT },
         recognizedUser: { select: AUTHOR_SELECT },
+        recognizedUsers: RECOGNIZED_USERS_INCLUDE,
         attachments: true,
       },
     });
@@ -166,8 +195,20 @@ export class FeedService {
   }
 
   async update(feedPostId: string, dto: UpdatePostDto, user: ICurrentUser) {
-    await this.getOwnedPostOrThrow(feedPostId, user);
+    const existingPost = await this.getOwnedPostOrThrow(feedPostId, user);
     this.assertOwnedKeys(dto.attachments, user.userId);
+
+    const updatingRecognizedUsers =
+      dto.recognizedUserId !== undefined || dto.recognizedUserIds !== undefined;
+
+    let nextRecognizedUserIds: string[] = [];
+    if (updatingRecognizedUsers && existingPost.type === 'RECOGNITION') {
+      nextRecognizedUserIds = this.resolveRecognizedUserIds(dto);
+      if (nextRecognizedUserIds.length === 0) {
+        throw new ForbiddenException('Debes indicar a quién reconoces');
+      }
+      await this.ensureUsersExist(nextRecognizedUserIds);
+    }
 
     const current = await this.prisma.feedAttachment.findMany({
       where: { postId: feedPostId },
@@ -194,16 +235,36 @@ export class FeedService {
         });
       }
 
+      if (updatingRecognizedUsers && existingPost.type === 'RECOGNITION') {
+        await tx.feedPostRecognizedUser.deleteMany({
+          where: { postId: feedPostId },
+        });
+        await tx.feedPostRecognizedUser.createMany({
+          data: nextRecognizedUserIds.map((userId) => ({
+            postId: feedPostId,
+            userId,
+          })),
+        });
+      }
+
       return tx.feedPost.update({
         where: { feedPostId },
         data: {
           content: dto.content,
           // type: dto.type,
-          recognizedUserId: dto.recognizedUserId,
+          ...(updatingRecognizedUsers
+            ? {
+                recognizedUserId:
+                  existingPost.type === 'RECOGNITION'
+                    ? (nextRecognizedUserIds[0] ?? null)
+                    : dto.recognizedUserId,
+              }
+            : {}),
         },
         include: {
           author: { select: AUTHOR_SELECT },
           recognizedUser: { select: AUTHOR_SELECT },
+          recognizedUsers: RECOGNIZED_USERS_INCLUDE,
           _count: { select: { reactions: true } },
           reactions: REACTION_SELECT,
           attachments: true,
@@ -538,6 +599,31 @@ export class FeedService {
     };
   }
 
+  private resolveRecognizedUserIds(
+    dto: Pick<CreatePostDto, 'recognizedUserId' | 'recognizedUserIds'>,
+  ): string[] {
+    const ids = [
+      ...(dto.recognizedUserId ? [dto.recognizedUserId] : []),
+      ...(dto.recognizedUserIds ?? []),
+    ];
+    return Array.from(new Set(ids));
+  }
+
+  private async ensureUsersExist(userIds: string[]) {
+    if (!userIds.length) return;
+    const users = await this.prisma.user.findMany({
+      where: { userId: { in: userIds } },
+      select: { userId: true },
+    });
+    if (users.length !== userIds.length) {
+      const found = new Set(users.map((u) => u.userId));
+      const missing = userIds.filter((id) => !found.has(id));
+      throw new NotFoundException(
+        `Usuarios reconocidos no encontrados: ${missing.join(', ')}`,
+      );
+    }
+  }
+
   private async ensurePostExists(feedPostId: string) {
     const post = await this.prisma.feedPost.findFirst({
       where: { feedPostId, deletedAt: null },
@@ -609,6 +695,13 @@ export class FeedService {
     );
 
     const attachments = await this.mapAttachments(post.attachments ?? []);
+    const recognizedUsers: MappedAuthor[] = (post.recognizedUsers ?? [])
+      .map((entry: any) => entry.user)
+      .filter(Boolean);
+
+    if (recognizedUsers.length === 0 && post.recognizedUser) {
+      recognizedUsers.push(post.recognizedUser);
+    }
 
     return {
       feedPostId: post.feedPostId,
@@ -616,7 +709,8 @@ export class FeedService {
       content: post.content,
       pinned: post.pinned,
       author: post.author,
-      recognizedUser: post.recognizedUser ?? null,
+      recognizedUser: post.recognizedUser ?? recognizedUsers[0] ?? null,
+      recognizedUsers,
       attachments, // { type, url, fileName, mimeType, sizeBytes, ... }
       reactionsCount: reactions.length,
       reactionsSummary,
