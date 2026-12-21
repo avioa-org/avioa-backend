@@ -314,11 +314,11 @@ export class MedellinAppointmentsService {
       where: { id: 1 },
       create: {
         id: 1,
-        hours: dto.hours as unknown as Prisma.InputJsonValue,
+        hours: dto.hours,
         closedDates: dto.closedDates ?? [],
       },
       update: {
-        hours: dto.hours as unknown as Prisma.InputJsonValue,
+        hours: dto.hours,
         closedDates: dto.closedDates ?? [],
       },
     });
