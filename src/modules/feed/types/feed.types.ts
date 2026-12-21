@@ -34,6 +34,7 @@ export interface MappedPost {
   pinned: boolean;
   author: MappedAuthor;
   recognizedUser: MappedAuthor | null;
+  recognizedUsers: MappedAuthor[];
   reactionsCount: number;
   reactionsSummary: Record<string, number>;
   recentReactors: MappedAuthor[];
