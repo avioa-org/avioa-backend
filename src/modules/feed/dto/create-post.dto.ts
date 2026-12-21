@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayUnique,
   IsArray,
   IsEnum,
   IsNotEmpty,
@@ -29,6 +30,12 @@ export class CreatePostDto {
   @IsOptional()
   @IsUUID()
   recognizedUserId?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  recognizedUserIds?: string[];
 
   @IsOptional()
   @ValidateNested({ each: true })
