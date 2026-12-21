@@ -14,6 +14,8 @@ import {
   RequireModule,
   RequireAction,
 } from 'src/common/decorator/modules-permission.decorator';
+import { CurrentUser } from 'src/common/decorator/current-user.decorator';
+import type { ICurrentUser } from 'src/common/decorator/current-user.decorator';
 import { Modules } from 'src/common/enum/modules.enum';
 import { DirectorioService } from './directorio.service';
 import { CreateProviderDto } from './dto/create-provider.dto';
@@ -95,5 +97,14 @@ export class DirectorioController {
   @RequireAction('delete')
   removeAttachment(@Param('attachmentId') attachmentId: string) {
     return this.service.removeAttachment(attachmentId);
+  }
+
+  @Get('can-see-credentials')
+  @RequireModule(Modules.DIRECTORY)
+  canSeeCredentials(@CurrentUser() user: ICurrentUser) {
+    const perms = user.modulePermissions?.find(
+      (p) => p.module === Modules.DIRECTORY,
+    );
+    return { canSee: perms?.actions?.includes('password') ?? false };
   }
 }
