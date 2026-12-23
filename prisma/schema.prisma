@@ -422,12 +422,12 @@ model User {
   pointWallet                  PointWallet?
   notifications                Notification[]
   rewardRedemptions            RewardRedemption[]
-  overtimeRequests             OvertimeRequest[]     @relation("EmployeeOvertime")
-  overtimeRequestsToReview     OvertimeRequest[]     @relation("LeaderOvertime")
+  overtimeRequests             OvertimeRequest[]        @relation("EmployeeOvertime")
+  overtimeRequestsToReview     OvertimeRequest[]        @relation("LeaderOvertime")
   auditLogs                    AuditLog[]
   googleCredentials            GoogleCredentials?
-  leaveRequestsCreated         LeaveRequest[]        @relation("EmployeeLeave")
-  leaveRequestsToApprove       LeaveRequest[]        @relation("LeaderLeave")
+  leaveRequestsCreated         LeaveRequest[]           @relation("EmployeeLeave")
+  leaveRequestsToApprove       LeaveRequest[]           @relation("LeaderLeave")
   recoveryCodes                RecoveryCode[]
   passwordVaults               PasswordVault[]
   passwordPermissions          PasswordPermission[]
@@ -441,11 +441,11 @@ model User {
   knowledgeFiles               KnowledgeFile[]
   cesantiasHistorials          CesantiasHistorial[]
   cesantiasRequests            CesantiasRequest[]
-  cesantiasRequestsResponsable CesantiasRequest[]    @relation("CesantiasResponsable")
+  cesantiasRequestsResponsable CesantiasRequest[]       @relation("CesantiasResponsable")
   modulePermissions            ModulePermission[]
-  hrValidatedLeaves            LeaveRequest[]        @relation("HRValidatorLeave")
-  leaveNotTakenBy              LeaveRequest[]        @relation("LeaveNotTakenBy")
-  updatedByAuxiliaryRecord     AuxiliaryRecord[]     @relation("UpdatedByAuxiliaryRecord")
+  hrValidatedLeaves            LeaveRequest[]           @relation("HRValidatorLeave")
+  leaveNotTakenBy              LeaveRequest[]           @relation("LeaveNotTakenBy")
+  updatedByAuxiliaryRecord     AuxiliaryRecord[]        @relation("UpdatedByAuxiliaryRecord")
   feedCommentReactions         FeedCommentReaction[]
   aviClickAdvisor              AviClickAdvisor?
 
@@ -1755,6 +1755,7 @@ enum NotificationType {
   LEAVE_REQUEST_REJECTED
   LEAVE_REQUEST_UPDATED
   COMPENSATED_LEAVE_PENDING_HR
+  BIRTHDAY_TAG
 }
 
 enum RewardType {

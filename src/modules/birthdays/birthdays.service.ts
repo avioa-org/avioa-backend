@@ -16,21 +16,21 @@ export class BirthdaysService {
     private readonly feedGateway: FeedGateway,
   ) {}
 
-  // @Cron(CronExpression.EVERY_DAY_AT_9AM, {
-  //   timeZone: 'America/Bogota',
-  //   name: 'daily-birthdays',
-  // })
-  // async handleDailyBirthdays() {
-  //   this.logger.log('[cron] Iniciando proceso de cumpleaños...');
-  //   try {
-  //     const results = await this.generateBirthdayPostsForToday();
-  //     this.logger.log(
-  //       `[cron] Procesados ${results.created} cumpleaños nuevos (${results.skipped}) ya existían`,
-  //     );
-  //   } catch (error) {
-  //     this.logger.error('[cron] Error procesando cumpleaños', error as any);
-  //   }
-  // }
+  @Cron(CronExpression.EVERY_DAY_AT_9AM, {
+    timeZone: 'America/Bogota',
+    name: 'daily-birthdays',
+  })
+  async handleDailyBirthdays() {
+    this.logger.log('[cron] Iniciando proceso de cumpleaños...');
+    try {
+      const results = await this.generateBirthdayPostsForToday();
+      this.logger.log(
+        `[cron] Procesados ${results.created} cumpleaños nuevos (${results.skipped}) ya existían`,
+      );
+    } catch (error) {
+      this.logger.error('[cron] Error procesando cumpleaños', error);
+    }
+  }
 
   async generateBirthdayPostsForToday(): Promise<{
     created: number;
