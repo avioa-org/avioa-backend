@@ -54,7 +54,6 @@ export class UsersController {
   }
 
   @Get('all')
-  @RequireModule(Modules.USERS_ADMIN)
   public async getUsers() {
     return this.usersService.getAllUsersForNomina();
   }
