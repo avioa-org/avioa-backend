@@ -109,6 +109,7 @@ export class UsersService {
         password,
         department: registerDto.department,
         area: registerDto.area,
+        areaId: registerDto.areaId,
         position: registerDto.position,
         leaderId: registerDto.leaderId,
         managerId: registerDto.managerId,
@@ -156,6 +157,7 @@ export class UsersService {
         status: true,
         department: true,
         area: true,
+        areaId: true,
         position: true,
         leaderId: true,
         managerId: true,
@@ -256,6 +258,7 @@ export class UsersService {
         phone: true,
         department: true,
         area: true,
+        areaId: true,
         position: true,
         lastLoginAt: true,
         createdAt: true,
@@ -290,6 +293,7 @@ export class UsersService {
         phone: true,
         department: true,
         area: true,
+        areaId: true,
         position: true,
         lastLoginAt: true,
         createdAt: true,
@@ -344,7 +348,8 @@ export class UsersService {
       });
     }
 
-    const { leaderId, managerId, salary, ...profileData } = updateUsersAdmiDto;
+    const { leaderId, managerId, salary, areaId, ...profileData } =
+      updateUsersAdmiDto;
 
     let encryptedSalary: string | undefined;
     if (salary !== undefined) {
@@ -356,6 +361,13 @@ export class UsersService {
       where: { userId },
       data: {
         ...profileData,
+        ...(areaId !== undefined
+          ? {
+              masterArea: areaId
+                ? { connect: { areaId } }
+                : { disconnect: true },
+            }
+          : {}),
         ...(leaderId !== undefined && {
           leader: leaderId
             ? { connect: { userId: leaderId } }
@@ -431,7 +443,7 @@ export class UsersService {
     grantedBy: string,
   ) {
     const hasUserIds = Array.isArray(dto.userIds) && dto.userIds.length > 0;
-    const hasArea = Boolean(dto.area?.trim());
+    const hasArea = Boolean(dto.areaId || dto.area?.trim());
     if (hasUserIds === hasArea) {
       throw new BadRequestException(
         'Indica userIds o area (solo uno de los dos).',
@@ -441,7 +453,13 @@ export class UsersService {
     const users = await this.prisma.user.findMany({
       where: hasUserIds
         ? { userId: { in: [...new Set(dto.userIds)] } }
-        : { area: dto.area!.trim(), status: 'ACTIVE', isUserTest: false },
+        : {
+            ...(dto.areaId
+              ? { areaId: dto.areaId }
+              : { area: dto.area!.trim().toUpperCase() }),
+            status: 'ACTIVE',
+            isUserTest: false,
+          },
       select: { userId: true, role: true },
     });
 
@@ -501,22 +519,12 @@ export class UsersService {
   }
 
   public async getAreas() {
-    const areas = await this.prisma.user.findMany({
-      where: {
-        status: 'ACTIVE',
-        isUserTest: false,
-        area: { not: null },
-      },
-      select: {
-        area: true,
-      },
-      distinct: ['area'],
-      orderBy: { area: 'asc' },
-    });
-
-    const setAreas = new Set(areas.map(({ area }) => area?.toUpperCase()));
-
-    return Array.from(setAreas);
+    return (
+      await this.prisma.area.findMany({
+        where: { isActive: true },
+        orderBy: { name: 'asc' },
+      })
+    ).map((a) => a.name);
   }
 
   public async getLeaders() {
@@ -597,6 +605,7 @@ export class UsersService {
         avatarUrl: true,
         department: true,
         area: true,
+        areaId: true,
         birthDate: true,
         phone: true,
         position: true,
@@ -637,6 +646,7 @@ export class UsersService {
       avatarUrl: u.avatarUrl,
       department: u.department,
       area: u.area,
+      areaId: u.areaId,
       birthDate: u.birthDate,
       phone: u.phone,
       position: u.position,
@@ -671,7 +681,9 @@ export class UsersService {
       });
     }
 
-    const { file, ...profileData } = updateProfileDto;
+    const { file, area, ...profileData } = updateProfileDto;
+    if (area !== undefined && area.trim().toUpperCase() !== user.area)
+      throw new BadRequestException('El área se modifica desde Administración');
 
     const selectedFields = Object.keys(profileData).reduce(
       (acc, k) => {

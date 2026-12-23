@@ -1,3 +1,4 @@
+import { IsUUID as AreaUUID } from 'class-validator';
 import {
   IsBoolean,
   IsDate,
@@ -49,6 +50,7 @@ export class CreateUserDto {
   @IsString()
   @IsOptional()
   area?: string;
+  @IsOptional() @AreaUUID() areaId?: string;
 
   @IsString()
   @IsOptional()

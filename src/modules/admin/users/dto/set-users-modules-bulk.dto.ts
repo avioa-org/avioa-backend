@@ -1,3 +1,4 @@
+import { IsUUID as AreaUUID } from 'class-validator';
 import {
   IsArray,
   IsEnum,
@@ -17,6 +18,7 @@ export class SetUsersModulesBulkDto {
   @IsString()
   @IsOptional()
   area?: string;
+  @IsOptional() @AreaUUID() areaId?: string;
 
   @IsArray()
   @IsEnum(Modules, { each: true })

@@ -298,6 +298,10 @@ model Signature {
 }
 
 model User {
+  areaExceptions AreaException[]
+  areaId String? @map("area_id") @db.Uuid
+  masterArea Area? @relation(fields:[areaId], references:[areaId], onDelete:Restrict, onUpdate:NoAction)
+  @@index([areaId])
   userId String @id @default(uuid()) @map("user_id")
 
   name               String     @map("name")
@@ -982,6 +986,7 @@ model RecoveryCode {
 
 // PASSWORD VAULT
 model PasswordVault {
+  areaExceptions AreaException[]
   passwordVaultId   String                 @id @default(uuid()) @map("password_vault_id")
   title             String
   username          String?
@@ -1048,6 +1053,10 @@ model PasswordTagOnVault {
 }
 
 model PasswordPermission {
+  areaId String? @map("area_id") @db.Uuid
+  masterArea Area? @relation(fields:[areaId], references:[areaId], onDelete:Restrict, onUpdate:NoAction)
+  @@index([areaId])
+  @@unique([vaultId,areaId])
   passwordPermissionId String  @id @default(uuid()) @map("password_permission_id")
   vaultId              String  @map("vault_id")
   userId               String? @map("user_id")
@@ -1275,6 +1284,8 @@ model KnowledgeFile {
 
 // CESANTIAS
 model CesantiasRequest {
+  areaId String? @map("area_id") @db.Uuid
+  masterArea Area? @relation(fields:[areaId], references:[areaId], onDelete:Restrict, onUpdate:NoAction)
   cesantiasRequestId String          @id @default(uuid()) @map("cesantias_request_id")
   radicado           String          @unique // CES-2026-0001
   status             CensatiasStatus @default(RECIBIDA)
@@ -2215,4 +2226,43 @@ model AviClickAdvisor {
   user User? @relation(fields: [userId], references: [userId], onDelete: SetNull)
 
   @@map("avi_click_advisors")
+}
+
+model Area {
+ areaId String @id @default(dbgenerated("gen_random_uuid()")) @map("area_id") @db.Uuid
+ code String @unique
+ name String @unique
+ isActive Boolean @default(true) @map("is_active")
+ createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ updatedAt DateTime @updatedAt @default(now()) @map("updated_at") @db.Timestamptz(6)
+ users User[]
+ grants PasswordPermission[]
+ requests CesantiasRequest[]
+ exceptions AreaException[]
+ history AreaAudit[]
+ @@map("areas")
+}
+model AreaException {
+ exceptionId String @id @default(dbgenerated("gen_random_uuid()")) @map("exception_id") @db.Uuid
+ userId String @map("user_id")
+ vaultId String @map("vault_id")
+ areaId String @map("area_id") @db.Uuid
+ user User @relation(fields:[userId], references:[userId], onDelete:Cascade,onUpdate:NoAction)
+ vault PasswordVault @relation(fields:[vaultId],references:[passwordVaultId],onDelete:Cascade,onUpdate:NoAction)
+ area Area @relation(fields:[areaId],references:[areaId],onDelete:Restrict,onUpdate:NoAction)
+ reason String
+ createdBy String @map("created_by")
+ createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
+ @@map("password_permission_exceptions")
+}
+model AreaAudit {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ areaId String @map("area_id") @db.Uuid
+ area Area @relation(fields:[areaId],references:[areaId],onDelete:Restrict,onUpdate:NoAction)
+ actor String
+ action String
+ detail Json
+ createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+ @@map("area_audit")
 }

@@ -1,3 +1,4 @@
+import { vaultAccess } from './vault-permissions';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from 'generated/prisma/client';
 import { PrismaService } from 'src/infrastructure/prisma/prisma.service';
@@ -9,18 +10,13 @@ export class VaultDashboardService {
   async getSummary(userId: string) {
     const user = await this.prisma.user.findUniqueOrThrow({
       where: { userId },
-      select: { department: true },
+      select: { areaId: true },
     });
+    const { accessOr } = vaultAccess(userId, user.areaId);
 
     const accessWhere: Prisma.PasswordVaultWhereInput = {
       deletedAt: null,
-      OR: [
-        { ownerId: userId },
-        { permissions: { some: { userId } } },
-        ...(user.department
-          ? [{ permissions: { some: { department: user.department } } }]
-          : []),
-      ],
+      OR: accessOr,
     };
 
     const in30Days = new Date();

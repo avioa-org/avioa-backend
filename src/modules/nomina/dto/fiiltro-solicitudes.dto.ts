@@ -1,3 +1,4 @@
+import { IsUUID as AreaUUID } from 'class-validator';
 import { Transform } from 'class-transformer';
 import {
   IsArray,
@@ -33,6 +34,7 @@ export class FiltrosSolicitudesDto {
   @IsOptional()
   @IsString()
   area?: string;
+  @IsOptional() @AreaUUID() areaId?: string;
 
   @IsOptional()
   @IsString()

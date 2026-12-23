@@ -41,9 +41,10 @@ COPY --from=builder --chown=nestjs:nodejs /usr/src/app/prisma ./prisma
 COPY --chown=nestjs:nodejs package*.json ./
 COPY --chown=nestjs:nodejs entrypoint.prod.sh ./
 COPY --chown=nestjs:nodejs prisma.config.mjs ./
+COPY --chown=nestjs:nodejs scripts/check-deploy-schema.cjs scripts/check-deploy-connector.cjs scripts/deploy-backend.sh ./scripts/
 
 # se elimina devDependencies en producción
-RUN npm prune --omit=dev
+RUN npm prune --omit=dev && test -x ./node_modules/.bin/prisma && sh -n scripts/deploy-backend.sh
 
 USER nestjs
 

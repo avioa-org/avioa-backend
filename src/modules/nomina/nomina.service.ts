@@ -19,6 +19,7 @@ export interface FiltrosNomina {
   userId?: string;
   tipos?: string[]; // LeaveType[] + 'HORAS_EXTRA'
   area?: string;
+  areaId?: string;
   department?: string;
   legalEntity?: string;
   office?: string;
@@ -150,7 +151,11 @@ export class NominaService {
 
     const rangoFechas = this.buildRangoFechas(filtros.desde, filtros.hasta);
     const filtroUsuario: Prisma.UserWhereInput = {
-      ...(filtros.area && { area: filtros.area }),
+      ...(filtros.areaId
+        ? { areaId: filtros.areaId }
+        : filtros.area
+          ? { area: filtros.area.trim().toUpperCase() }
+          : {}),
       ...(filtros.department && { department: filtros.department }),
       ...(filtros.legalEntity && { legalEntity: filtros.legalEntity }),
       isUserTest: false,
@@ -320,7 +325,11 @@ export class NominaService {
           esCompensada: filtros.esCompensada,
         }),
         user: {
-          ...(filtros.area && { area: filtros.area }),
+          ...(filtros.areaId
+            ? { areaId: filtros.areaId }
+            : filtros.area
+              ? { area: filtros.area.trim().toUpperCase() }
+              : {}),
           ...(filtros.department && { department: filtros.department }),
           ...(filtros.legalEntity && { legalEntity: filtros.legalEntity }),
           ...(filtros.office && { office: filtros.office }),
@@ -434,7 +443,11 @@ export class NominaService {
         ...(filtros.userId && { userId: filtros.userId }),
         ...(filtros.leaderId && { leaderId: filtros.leaderId }),
         user: {
-          ...(filtros.area && { area: filtros.area }),
+          ...(filtros.areaId
+            ? { areaId: filtros.areaId }
+            : filtros.area
+              ? { area: filtros.area.trim().toUpperCase() }
+              : {}),
           ...(filtros.department && { department: filtros.department }),
           ...(filtros.legalEntity && { legalEntity: filtros.legalEntity }),
           ...(filtros.office && { office: filtros.office }),

@@ -1,3 +1,4 @@
+import { vaultAccess } from './vault-permissions';
 import {
   BadRequestException,
   ForbiddenException,
@@ -165,28 +166,22 @@ export class PasswordVaultService {
     }
 
     const users = this.parseImportList(sharing.userIds);
-    const departments = this.parseImportList(sharing.departments);
+    const targets = await this.resolveAreas(
+      this.parseImportList(sharing.departments),
+    );
+    const departments = [...targets.keys()];
     if (users.includes(ownerId)) {
       throw new BadRequestException(
         'No es necesario compartir las credenciales contigo mismo.',
       );
     }
 
-    const [existingUsers, existingAreas] = await Promise.all([
-      users.length
-        ? this.prisma.user.findMany({
-            where: { userId: { in: users } },
-            select: { userId: true },
-          })
-        : Promise.resolve([]),
-      departments.length
-        ? this.prisma.user.findMany({
-            where: { area: { in: departments } },
-            select: { area: true },
-            distinct: ['area'],
-          })
-        : Promise.resolve([]),
-    ]);
+    const existingUsers = await (users.length
+      ? this.prisma.user.findMany({
+          where: { userId: { in: users } },
+          select: { userId: true },
+        })
+      : Promise.resolve([]));
     const validUsers = new Set(existingUsers.map((user) => user.userId));
     const missingUsers = users.filter((id) => !validUsers.has(id));
     if (missingUsers.length) {
@@ -194,16 +189,6 @@ export class PasswordVaultService {
         `Usuarios no encontrados: ${missingUsers.join(', ')}`,
       );
     }
-    const validAreas = new Set(
-      existingAreas.map((user) => user.area).filter(Boolean),
-    );
-    const missingAreas = departments.filter((area) => !validAreas.has(area));
-    if (missingAreas.length) {
-      throw new BadRequestException(
-        `Áreas no encontradas: ${missingAreas.join(', ')}`,
-      );
-    }
-
     let rows: unknown[][];
     try {
       const workbook = XLSX.read(file.buffer, { type: 'buffer', raw: false });
@@ -324,7 +309,11 @@ export class PasswordVaultService {
         }
         for (const department of departments) {
           await tx.passwordPermission.create({
-            data: { vaultId: vault.passwordVaultId, department, canView: true },
+            data: {
+              vaultId: vault.passwordVaultId,
+              areaId: targets.get(department)!,
+              canView: true,
+            },
           });
         }
         results.push(vault);
@@ -339,9 +328,9 @@ export class PasswordVaultService {
           userId,
         );
       for (const department of departments)
-        this.passwordVaultGateway.emitPasswordSharedToArea(
+        await this.passwordVaultGateway.emitPasswordSharedToArea(
           { passwordVaultId: vault.passwordVaultId },
-          department,
+          targets.get(department)!,
         );
     }
     return {
@@ -544,16 +533,9 @@ export class PasswordVaultService {
   public async findAll(userId: string, query: SearchPasswordVaultDto) {
     const user = await this.prisma.user.findUniqueOrThrow({
       where: { userId },
-      select: { department: true, area: true },
+      select: { areaId: true },
     });
-
-    const accessOr: Prisma.PasswordVaultWhereInput[] = [
-      { ownerId: userId },
-      { permissions: { some: { userId } } },
-      ...(user.area
-        ? [{ permissions: { some: { department: user.area } } }]
-        : []),
-    ];
+    const { permission, accessOr } = vaultAccess(userId, user.areaId);
 
     let where: Prisma.PasswordVaultWhereInput = {
       deletedAt: null,
@@ -596,12 +578,7 @@ export class PasswordVaultService {
 
           // Aqui solo traigo los permisos relevantes a este usuario, no todos los de la credencial
           permissions: {
-            where: {
-              OR: [
-                { userId },
-                ...(user.area ? [{ department: user.area }] : []),
-              ],
-            },
+            where: permission,
           },
         },
         skip: query.skip,
@@ -617,7 +594,7 @@ export class PasswordVaultService {
         (p) => p.userId === userId,
       );
       const departmentPermission = vault.permissions.find(
-        (p) => p.department === user.area,
+        (p) => p.areaId !== null && p.areaId === user.areaId,
       );
 
       // verificacion de la password comparita tanto personalmente como por area
@@ -750,6 +727,24 @@ export class PasswordVaultService {
       .slice(0, options.length);
   }
 
+  // Legacy clients send names, new clients send the stable ID.
+  private async resolveAreas(values: string[]) {
+    const result = new Map<string, string>();
+    if (!values.length) return result;
+    const available = await this.prisma.area.findMany({
+      where: { isActive: true },
+      select: { areaId: true, name: true },
+    });
+    for (const raw of values) {
+      const key = raw.trim().replace(/\s+/g, ' ').toUpperCase();
+      const item =
+        available.find((a) => a.areaId === raw) ||
+        available.find((a) => a.name === key);
+      if (!item) throw new BadRequestException('Área desconocida o inactiva');
+      result.set(item.name, item.areaId);
+    }
+    return result;
+  }
   async share(
     actingUserId: string,
     vaultId: string,
@@ -759,6 +754,10 @@ export class PasswordVaultService {
     if (delegated) await this.assertCanDelegateShare(actingUserId, vaultId);
     else await this.assetCanAdmin(actingUserId, vaultId);
 
+    const targets = await this.resolveAreas(
+      dto.department ? [dto.department] : [],
+    );
+    const areaId = [...targets.values()][0];
     if (!dto.userId && !dto.department) {
       throw new BadRequestException('Debes indicar un usuario o un area');
     }
@@ -773,7 +772,7 @@ export class PasswordVaultService {
       const existing = await tx.passwordPermission.findFirst({
         where: {
           vaultId,
-          ...(dto.userId ? { userId: dto.userId } : { department: dto.department }),
+          ...(dto.userId ? { userId: dto.userId } : { areaId }),
         },
       });
       const created = existing
@@ -786,62 +785,60 @@ export class PasswordVaultService {
             },
           })
         : await tx.passwordPermission.create({
-        data: {
-          vault: {
-            connect: {
-              passwordVaultId: vaultId,
-            },
-          },
-
-          ...(dto.userId
-            ? {
-                user: {
-                  connect: {
-                    userId: dto.userId,
-                  },
+            data: {
+              vault: {
+                connect: {
+                  passwordVaultId: vaultId,
                 },
-              }
-            : {
-                department: dto.department,
-              }),
+              },
 
-          canView: dto.canView,
-          canEdit: dto.canEdit,
-          canAdmin: delegated ? false : dto.canAdmin,
-        },
-      });
+              ...(dto.userId
+                ? {
+                    user: {
+                      connect: {
+                        userId: dto.userId,
+                      },
+                    },
+                  }
+                : {
+                    masterArea: { connect: { areaId } },
+                  }),
+
+              canView: dto.canView,
+              canEdit: dto.canEdit,
+              canAdmin: delegated ? false : dto.canAdmin,
+            },
+          });
 
       await tx.passwordAudit.create({
         data: { vaultId, userId: actingUserId, action: 'SHARED' },
       });
 
-      if (dto.userId) {
-        this.passwordVaultGateway.emitPasswordSharedToUser(created, dto.userId);
-      }
-
-      if (dto.department) {
-        this.passwordVaultGateway.emitPasswordSharedToArea(
-          created,
-          dto.department,
-        );
-      }
-
       return created;
     });
 
+    if (dto.userId)
+      this.passwordVaultGateway.emitPasswordSharedToUser(
+        { passwordVaultId: vaultId },
+        dto.userId,
+      );
+    else
+      await this.passwordVaultGateway.emitPasswordSharedToArea(
+        { passwordVaultId: vaultId },
+        areaId,
+      );
     return permission;
   }
 
-  async bulkShare(actingUserId: string, dto: BulkShareVaultDto, delegated = false) {
+  async bulkShare(
+    actingUserId: string,
+    dto: BulkShareVaultDto,
+    delegated = false,
+  ) {
     const vaultIds = dto.vaultIds;
     const userIds = [...new Set(dto.userIds ?? [])];
-    const departments = [
-      ...new Set(
-        (dto.departments ?? [])
-          .map((department) => department.trim())
-          .filter(Boolean),
-      ),
-    ];
+    const targets = await this.resolveAreas(dto.departments ?? []);
+    const departments = [...targets.keys()];
 
     if (userIds.length === 0 && departments.length === 0) {
       throw new BadRequestException(
@@ -854,21 +851,12 @@ export class PasswordVaultService {
       );
     }
 
-    const [users, areas] = await Promise.all([
-      userIds.length
-        ? this.prisma.user.findMany({
-            where: { userId: { in: userIds } },
-            select: { userId: true },
-          })
-        : Promise.resolve([]),
-      departments.length
-        ? this.prisma.user.findMany({
-            where: { area: { in: departments } },
-            select: { area: true },
-            distinct: ['area'],
-          })
-        : Promise.resolve([]),
-    ]);
+    const users = await (userIds.length
+      ? this.prisma.user.findMany({
+          where: { userId: { in: userIds } },
+          select: { userId: true },
+        })
+      : Promise.resolve([]));
     const knownUsers = new Set(users.map(({ userId }) => userId));
     const unknownUsers = userIds.filter((id) => !knownUsers.has(id));
     if (unknownUsers.length) {
@@ -876,17 +864,13 @@ export class PasswordVaultService {
         `Usuarios no encontrados: ${unknownUsers.join(', ')}`,
       );
     }
-    const knownAreas = new Set(areas.map(({ area }) => area).filter(Boolean));
-    const unknownAreas = departments.filter((area) => !knownAreas.has(area));
-    if (unknownAreas.length) {
-      throw new BadRequestException(
-        `Áreas no encontradas: ${unknownAreas.join(', ')}`,
-      );
-    }
-
-    await Promise.all(vaultIds.map((vaultId) => delegated
-      ? this.assertCanDelegateShare(actingUserId, vaultId)
-      : this.assetCanAdmin(actingUserId, vaultId)));
+    await Promise.all(
+      vaultIds.map((vaultId) =>
+        delegated
+          ? this.assertCanDelegateShare(actingUserId, vaultId)
+          : this.assetCanAdmin(actingUserId, vaultId),
+      ),
+    );
 
     const grants = vaultIds.flatMap((vaultId) => [
       ...userIds.map((userId) => ({
@@ -934,6 +918,7 @@ export class PasswordVaultService {
       await tx.passwordPermission.createMany({
         data: newGrants.map((grant) => ({
           ...grant,
+          areaId: grant.department ? targets.get(grant.department) : null,
           canView: dto.canView,
           canEdit: dto.canEdit,
           canAdmin: delegated ? false : dto.canAdmin,
@@ -955,9 +940,9 @@ export class PasswordVaultService {
           grant.userId,
         );
       } else if (grant.department) {
-        this.passwordVaultGateway.emitPasswordSharedToArea(
+        await this.passwordVaultGateway.emitPasswordSharedToArea(
           { passwordVaultId: grant.vaultId },
-          grant.department,
+          targets.get(grant.department)!,
         );
       }
     }
@@ -1113,11 +1098,6 @@ export class PasswordVaultService {
   }
 
   public async findTrash(userId: string) {
-    const user = await this.prisma.user.findFirstOrThrow({
-      where: { userId },
-      select: { department: true, area: true },
-    });
-
     const items = await this.prisma.passwordVault.findMany({
       where: {
         ownerId: userId,
@@ -1253,26 +1233,19 @@ export class PasswordVaultService {
     this.logger.debug('userId', userId, 'vaultId', vaultId);
     const user = await this.prisma.user.findUniqueOrThrow({
       where: { userId },
-      select: { department: true, area: true },
+      select: { areaId: true },
     });
+    const { permission, accessOr } = vaultAccess(userId, user.areaId);
 
     const vault = await this.prisma.passwordVault.findFirst({
       where: {
         passwordVaultId: vaultId,
         ...(restore ? {} : { deletedAt: null }),
-        OR: [
-          { ownerId: userId },
-          { permissions: { some: { userId } } },
-          ...(user.area
-            ? [{ permissions: { some: { department: user.area } } }]
-            : []),
-        ],
+        OR: accessOr,
       },
       include: {
         permissions: {
-          where: {
-            OR: [{ userId }, ...(user.area ? [{ department: user.area }] : [])],
-          },
+          where: permission,
         },
       },
     });

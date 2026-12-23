@@ -267,8 +267,9 @@ export class AuthService {
       avatarUrl: user.avatarUrl,
       role: user.role,
       isLeader: user.isLeader,
-      isSupport: user.isSupport, 
+      isSupport: user.isSupport,
       area: user.area,
+      areaId: user.areaId,
       leaderId: user.leaderId,
       leaderName: user.leader?.name,
       twoFactorEnabled: user.twoFactorEnabled,
@@ -344,8 +345,9 @@ export class AuthService {
       avatarUrl: user.avatarUrl,
       role: user.role,
       isLeader: user.isLeader,
-      isSupport: user.isSupport, 
+      isSupport: user.isSupport,
       area: user.area,
+      areaId: user.areaId,
       leaderId: user.leaderId,
       leaderName: user.leader?.name,
       twoFactorEnabled: user.twoFactorEnabled,
@@ -445,6 +447,7 @@ export class AuthService {
     isLeader?: boolean;
     isSupport?: boolean;
     area: string | null;
+    areaId?: string | null;
     leaderId: string | null;
     leaderName: string | null | undefined;
     twoFactorEnabled?: boolean;
@@ -461,8 +464,9 @@ export class AuthService {
       avatar: user.avatarUrl,
       role: user.role,
       isLeader: user.isLeader ?? false,
-      isSupport: user.isSupport ?? false, 
+      isSupport: user.isSupport ?? false,
       area: user.area,
+      areaId: user.areaId,
       leaderId: user.leaderId,
       leaderName: user.leaderName,
       twoFactorEnabled: user.twoFactorEnabled,
@@ -543,8 +547,9 @@ export class AuthService {
       avatarUrl: user.avatarUrl,
       role: user.role,
       isLeader: user.isLeader,
-      isSupport: user.isSupport, 
+      isSupport: user.isSupport,
       area: user.area,
+      areaId: user.areaId,
       leaderId: user.leaderId,
       leaderName: user.leader?.name,
       documentNumber: user.documentNumber as string,
@@ -686,8 +691,9 @@ export class AuthService {
       avatarUrl: user.avatarUrl,
       role: user.role,
       isLeader: user.isLeader,
-      isSupport: user.isSupport, 
+      isSupport: user.isSupport,
       area: user.area,
+      areaId: user.areaId,
       leaderId: user.leaderId,
       leaderName: user.leader?.name,
       twoFactorEnabled: user.twoFactorEnabled,

@@ -1,3 +1,4 @@
+import { AreasController } from './areas.controller';
 import { Module } from '@nestjs/common';
 import { UsersService } from './users.service';
 import { UsersController } from './users.controller';
@@ -9,7 +10,7 @@ import { PrismaModule } from 'src/infrastructure/prisma/prisma.module';
 import { EncryptionService } from 'src/infrastructure/encryption/encryption.service';
 
 @Module({
-  controllers: [UsersController],
+  controllers: [UsersController, AreasController],
   providers: [
     UsersService,
     PrismaService,

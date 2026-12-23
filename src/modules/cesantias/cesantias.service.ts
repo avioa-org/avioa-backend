@@ -55,6 +55,11 @@ export class CesantiasService {
         telefono: dto.telefono,
         cargo: dto.cargo,
         area: dto.area,
+        areaId: (
+          await this.prisma.area.findUnique({
+            where: { name: dto.area.trim().toUpperCase() },
+          })
+        )?.areaId,
         razonSocial: dto.razonSocial,
         fondo: dto.fondo,
         fondoOtro: dto.fondoOtro,

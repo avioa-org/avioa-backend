@@ -12,6 +12,7 @@ export interface ICurrentUser {
   isSupport: boolean;
   status: UserStatus;
   area: string | null;
+  areaId?: string | null;
   department: string | null;
   leaderId: string | null;
   managerId: string | null;

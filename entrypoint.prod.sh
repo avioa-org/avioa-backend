@@ -1,7 +1,4 @@
-set -e
-
-echo "🗄️ Running migrations..."
-npx prisma migrate deploy --config prisma.config.mjs
-
-echo "🚀 Starting app..."
-node dist/src/main.js
+#!/bin/sh
+set -eu
+node scripts/check-deploy-schema.cjs
+exec node dist/src/main.js

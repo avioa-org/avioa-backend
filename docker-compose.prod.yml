@@ -3,6 +3,8 @@ services:
     image: ghcr.io/apoyotecnologia02-gif/avioa-backend:latest
 
     container_name: avioa-backend
+    # An old image without the schema guard must not run through Compose.
+    entrypoint: ["/bin/sh", "-ec", "node scripts/check-deploy-schema.cjs && exec node dist/src/main.js"]
 
     ports:
       - '3000:3000'

@@ -1,3 +1,4 @@
+import { PrismaService } from 'src/infrastructure/prisma/prisma.service';
 import { Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import {
@@ -24,7 +25,10 @@ export class PasswordVaultGateway
 
   private readonly logger = new Logger(PasswordVaultGateway.name);
 
-  constructor(private readonly jwtService: JwtService) {
+  constructor(
+    private readonly jwtService: JwtService,
+    private readonly db: PrismaService,
+  ) {
     this.server = new Server();
   }
   handleDisconnect(client: Socket) {
@@ -45,10 +49,6 @@ export class PasswordVaultGateway
       client.data.userId = payload.userId;
 
       await client.join(`user:${payload.userId}`);
-
-      if (payload.area) {
-        await client.join(`area:${payload.area}`);
-      }
 
       this.logger.log(
         `Cliente conectado al password-vault: ${client.data.userId}`,
@@ -72,9 +72,17 @@ export class PasswordVaultGateway
     });
   }
 
-  emitPasswordSharedToArea(vault: any, area: string) {
-    this.server.to(`area:${area}`).emit('password:shared', {
-      passwordVaultId: vault.passwordVaultId,
+  async emitPasswordSharedToArea(vault: any, areaId: string) {
+    const vaultId = vault.passwordVaultId ?? vault.vaultId;
+    if (!areaId || !vaultId) return;
+    const recipients = await this.db.user.findMany({
+      where: {
+        areaId,
+        areaExceptions: { none: { areaId, vaultId, revokedAt: null } },
+      },
+      select: { userId: true },
     });
+    for (const { userId } of recipients)
+      this.emitPasswordSharedToUser({ passwordVaultId: vaultId }, userId);
   }
 }
