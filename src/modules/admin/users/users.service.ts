@@ -411,11 +411,8 @@ export class UsersService {
     });
 
     const requestedIds = hasUserIds ? [...new Set(dto.userIds)] : undefined;
-
     const notFound =
-      requestedIds?.filter((id) => !users.some((user) => user.userId === id)) ??
-      [];
-
+      requestedIds?.filter((id) => !users.some((u) => u.userId === id)) ?? [];
     if (notFound.length > 0) {
       throw new NotFoundException({
         message: 'Algunos usuarios no existen',
@@ -425,12 +422,15 @@ export class UsersService {
 
     const targetUsers = users.filter((user) => user.role !== Role.ADMIN);
 
-    const modules = [...new Set(dto.modules ?? [])];
-
-    const invalid = modules.filter(
-      (module) => !Object.values(Modules).includes(module),
+    // Validar módulos (tanto en reemplazo como en delta)
+    const allModulesToValidate = [
+      ...(dto.modules ?? []),
+      ...(dto.add?.modules ?? []),
+      ...(dto.remove?.modules ?? []),
+    ];
+    const invalid = allModulesToValidate.filter(
+      (module) => !Object.values(Modules).includes(module as Modules),
     );
-
     if (invalid.length > 0) {
       throw new BadRequestException({
         message: 'Módulos inválidos',
@@ -438,22 +438,100 @@ export class UsersService {
       });
     }
 
+    const isDelta = !!(dto.add || dto.remove);
+
     await this.prisma.$transaction(async (tx) => {
       for (const user of targetUsers) {
-        await tx.modulePermission.deleteMany({
-          where: { userId: user.userId },
-        });
-        if (modules.length > 0) {
-          await tx.modulePermission.createMany({
-            data: modules.map((module) => ({
-              userId: user.userId,
-              module,
-              canAccess: true,
-              actions: dto.actions?.[module] ?? [],
-              grantedBy,
-            })),
-            skipDuplicates: true,
+        if (isDelta) {
+          // --- MODO DELTA ---
+          // 1. Agregar
+          if (dto.add) {
+            const addModules = [...new Set(dto.add.modules ?? [])];
+            for (const module of addModules) {
+              const actions = dto.add.actions?.[module] ?? [];
+              await tx.modulePermission.upsert({
+                where: { userId_module: { userId: user.userId, module } },
+                create: {
+                  userId: user.userId,
+                  module,
+                  canAccess: true,
+                  actions,
+                  grantedBy,
+                },
+                update: {
+                  canAccess: true,
+                  // Unimos acciones (sin borrar las que ya tenía)
+                  actions: Array.from(
+                    new Set([
+                      ...((
+                        await tx.modulePermission.findUnique({
+                          where: {
+                            userId_module: { userId: user.userId, module },
+                          },
+                          select: { actions: true },
+                        })
+                      )?.actions ?? []),
+                      ...actions,
+                    ]),
+                  ),
+                  grantedBy,
+                },
+              });
+            }
+          }
+
+          // 2. Quitar
+          if (dto.remove) {
+            const removeModules = [...new Set(dto.remove.modules ?? [])];
+            for (const module of removeModules) {
+              const actionsToRemove = dto.remove.actions?.[module];
+              if (actionsToRemove && actionsToRemove.length > 0) {
+                // Quitar solo esas acciones, no el módulo completo
+                const existing = await tx.modulePermission.findUnique({
+                  where: { userId_module: { userId: user.userId, module } },
+                  select: { actions: true },
+                });
+                if (existing) {
+                  const remaining = existing.actions.filter(
+                    (a) => !actionsToRemove.includes(a),
+                  );
+                  if (remaining.length === 0) {
+                    await tx.modulePermission.delete({
+                      where: { userId_module: { userId: user.userId, module } },
+                    });
+                  } else {
+                    await tx.modulePermission.update({
+                      where: { userId_module: { userId: user.userId, module } },
+                      data: { actions: remaining, grantedBy },
+                    });
+                  }
+                }
+              } else {
+                // Quitar el módulo completo
+                await tx.modulePermission.deleteMany({
+                  where: { userId: user.userId, module },
+                });
+              }
+            }
+          }
+        } else {
+          // --- MODO REEMPLAZO (compatibilidad) ---
+          await tx.modulePermission.deleteMany({
+            where: { userId: user.userId },
           });
+          const modules = [...new Set(dto.modules ?? [])];
+          if (modules.length > 0) {
+            await tx.modulePermission.createMany({
+              data: modules.map((module) => ({
+                userId: user.userId,
+                module,
+                canAccess: true,
+                actions: dto.actions?.[module] ?? [],
+                grantedBy,
+              })),
+              skipDuplicates: true,
+            });
+          }
         }
       }
     });
