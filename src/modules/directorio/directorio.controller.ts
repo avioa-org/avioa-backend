@@ -103,6 +103,10 @@ export class DirectorioController {
     const perms = user.modulePermissions?.find(
       (p) => p.module === Modules.DIRECTORY,
     );
-    return { canSee: perms?.actions?.includes('password') ?? false };
+    return { 
+      canSee: perms?.actions?.includes('password') ?? false,
+      canEdit: perms?.actions?.includes('update') ?? false,
+      canDelete: perms?.actions?.includes('delete') ?? false,
+     };
   }
 }

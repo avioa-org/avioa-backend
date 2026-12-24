@@ -1,28 +1,39 @@
+import { Type } from 'class-transformer';
 import {
   IsArray,
-  IsEnum,
   IsObject,
   IsOptional,
   IsString,
-  IsUUID,
+  ValidateNested,
 } from 'class-validator';
-import { Modules } from 'src/common/enum/modules.enum';
+
+class PermissionDelta {
+  @IsOptional() @IsArray() @IsString({ each: true })
+  modules?: string[];
+
+  @IsOptional() @IsObject()
+  actions?: Record<string, string[]>;
+}
 
 export class SetUsersModulesBulkDto {
-  @IsArray()
-  @IsUUID('4', { each: true })
-  @IsOptional()
+
+  @IsOptional() @IsArray() @IsString({ each: true })
+  modules?: string[];
+
+  @IsOptional() @IsObject()
+  actions?: Record<string, string[]>;
+
+ 
+  @IsOptional() @ValidateNested() @Type(() => PermissionDelta)
+  add?: PermissionDelta;
+
+  @IsOptional() @ValidateNested() @Type(() => PermissionDelta)
+  remove?: PermissionDelta;
+
+
+  @IsOptional() @IsArray() @IsString({ each: true })
   userIds?: string[];
 
-  @IsString()
-  @IsOptional()
+  @IsOptional() @IsString()
   area?: string;
-
-  @IsArray()
-  @IsEnum(Modules, { each: true })
-  modules!: Modules[];
-
-  @IsObject()
-  @IsOptional()
-  actions?: Record<string, string[]>;
 }
