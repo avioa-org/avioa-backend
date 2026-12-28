@@ -1582,6 +1582,45 @@ export class LeavesService {
     return updated;
   }
 
+  public async rejectLeave(id: string, actorId: string, comment?: string) {
+    const leave = await this.prisma.leaveRequest.findFirst({
+      where: { leaveRequestId: id, leaderId: actorId },
+      select: { leaveRequestId: true, status: true },
+    });
+
+    if (!leave) {
+      throw new NotFoundException('Ausencia no encontrada');
+    }
+
+    if (leave.status !== 'APPROVED') {
+      throw new BadRequestException(
+        `Solo se pueden rechazar ausencias aprobadas (estado actual: ${leave.status})`,
+      );
+    }
+
+    const result = await this.prisma.leaveRequest.updateMany({
+      where: {
+        leaveRequestId: id,
+        leaderId: actorId,
+        status: 'APPROVED',
+      },
+      data: {
+        status: 'REJECTED',
+        comment: comment ?? null,
+      },
+    });
+
+    if (result.count === 0) {
+      throw new BadRequestException(
+        'No se pudo rechazar: la ausencia cambió de estado. Recarga e intenta de nuevo.',
+      );
+    }
+
+    return this.prisma.leaveRequest.findUnique({
+      where: { leaveRequestId: id },
+    });
+  }
+
   private async notifyAccountantByEmail(
     record: LeaveRequest,
     updated: LeaveRequest,
