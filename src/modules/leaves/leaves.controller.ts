@@ -28,6 +28,7 @@ import { ActiveLeavesQueryDto } from './dto/active-leaves-query.dto';
 import { MarkNotTakenDto } from './dto/mark-not-taken.dto';
 import { LeaveLeaderEditGuard } from './guards/leave-leader-edit.guard';
 import { EditLeaveRequestDto } from './dto/edit-leave-request.dto';
+import { RejectLeaveDto } from './dto/reject-leave.dto';
 
 @Controller('leaves')
 @UseGuards(JwtAuthGuard, ModulePermissionGuard)
@@ -126,6 +127,17 @@ export class LeavesController {
     @CurrentUser('userId') actorId: string,
   ) {
     return this.leavesService.editByLeader(req.leaveRecord, dto, actorId);
+  }
+
+  @Patch(':id/reject')
+  @RequireModule(Modules.LEAVES)
+  @UseGuards(LeaveLeaderEditGuard)
+  rejectLeave(
+    @Param('id') id: string,
+    @CurrentUser('userId') actorId: string,
+    @Body() dto: RejectLeaveDto,
+  ) {
+    return this.leavesService.rejectLeave(id, actorId, dto.comment);
   }
 
   // ========== ADMIN / RRHH ==========
