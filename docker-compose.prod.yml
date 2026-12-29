@@ -1,22 +1,27 @@
 services:
   app:
-    image: ghcr.io/apoyotecnologia02-gif/avioa-backend:latest
+    image: ghcr.io/avioa-org/avioa-backend:${AVIOA_BACKEND_TAG:-latest}
 
     container_name: avioa-backend
 
-    ports:
-      - '3000:3000'
-
     env_file:
       - .env.production
+    environment:
+      PORT: "3001"
+      TZ: America/Bogota
+      CAZADOR_API_URL: "http://10.253.79.1:8791"
 
     volumes:
       - ./logs:/usr/src/app/logs
 
+    # El healthcheck se hereda de Dockerfile.prod.
     restart: unless-stopped
 
     networks:
-      - infra_network
+      infra_network:
+        gw_priority: 0
+      avioa_cazador_private:
+        gw_priority: -1
 
     logging:
       driver: 'json-file'
@@ -24,19 +29,8 @@ services:
         max-size: '10m'
         max-file: '3'
 
-    healthcheck:
-      test: ['CMD', 'wget', '-qO-', 'http://localhost:3000/api/v1/health']
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 30s
-
-    deploy:
-      resources:
-        limits:
-          memory: 512M
-          cpus: '0.5'
-
 networks:
   infra_network:
+    external: true
+  avioa_cazador_private:
     external: true
