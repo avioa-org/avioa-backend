@@ -14,6 +14,7 @@ services:
     volumes:
       - ./logs:/usr/src/app/logs
 
+    # El healthcheck se hereda de Dockerfile.prod.
     restart: unless-stopped
 
     networks:
@@ -27,13 +28,6 @@ services:
       options:
         max-size: '10m'
         max-file: '3'
-
-    # La imagen comprueba /api/v1/health con Node y PORT.
-    deploy:
-      resources:
-        limits:
-          memory: 512M
-          cpus: '0.5'
 
 networks:
   infra_network:
