@@ -68,6 +68,7 @@ jobs:
             test -r .env.production
             docker network inspect infra_network >/dev/null
             printf '%s' '${{ secrets.GITHUB_TOKEN }}' | docker login ghcr.io -u '${{ github.actor }}' --password-stdin
+            docker exec nginx nginx -t
             docker pull "$IMAGE"
 
             # Las migraciones terminan antes de detener el backend actual.
@@ -78,6 +79,41 @@ jobs:
               "$IMAGE" \
               sh -c 'SKIP_ENV_VALIDATION=true npx prisma migrate deploy'
 
+            # El proxy tiene rutas que resuelven el nombre al cargar la configuración.
+            wait_backend() {
+              attempt=0
+              while [ "$attempt" -lt 24 ]; do
+                status=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' avioa-backend) || return 1
+                running=$(docker inspect -f '{{.State.Running}}' avioa-backend) || return 1
+                if [ "$running" != true ] || [ "$status" = unhealthy ] || [ "$status" = no-healthcheck ]; then
+                  return 1
+                fi
+                if [ "$status" = healthy ]; then return 0; fi
+                attempt=$((attempt + 1))
+                sleep 5
+              done
+              return 1
+            }
+
+            reload_proxy() {
+              docker exec nginx nginx -t && docker exec nginx nginx -s reload
+            }
+
+            check_ready() {
+              docker exec avioa-backend node -e '
+                (async () => {
+                  const r = await fetch("http://127.0.0.1:3001/api/v1/health/ready", {
+                    redirect: "error", signal: AbortSignal.timeout(8000)
+                  });
+                  if (!r.ok) throw Error("HTTP " + r.status);
+                  const data = await r.json();
+                  if (data.status !== "ok") throw Error("Backend no disponible");
+                  for (const key of ["database", "redis", "pago_total_queue"]) {
+                    if (data.details?.[key]?.status !== "up") throw Error(key);
+                  }
+                })().catch(() => { process.exitCode = 1; });'
+            }
+
             rollback() {
               echo 'El despliegue no pasó las comprobaciones; restaurando el contenedor anterior.'
               if docker container inspect avioa-backend >/dev/null 2>&1; then
@@ -87,6 +123,7 @@ jobs:
               if [ "$HAVE_BACKUP" = true ]; then
                 docker rename "$BACKUP" avioa-backend
                 docker start avioa-backend
+                wait_backend && reload_proxy || echo "ALERTA: comprobar backend restaurado y Nginx en el VPS."
               fi
             }
 
@@ -94,6 +131,7 @@ jobs:
               docker stop --timeout 30 avioa-backend
               if ! docker rename avioa-backend "$BACKUP"; then
                 docker start avioa-backend
+                wait_backend && reload_proxy || echo "ALERTA: comprobar backend y Nginx en el VPS."
                 exit 1
               fi
               HAVE_BACKUP=true
@@ -103,28 +141,27 @@ jobs:
             docker run -d \
               --name avioa-backend \
               --network infra_network \
-              --ip 172.18.0.14 \
               --restart unless-stopped \
               --env-file .env.production \
               -e TZ=America/Bogota \
-              -p 3000:3000 \
+              -e PORT=3001 \
               -v "$(pwd)/logs:/usr/src/app/logs" \
               "$IMAGE"
 
-            healthy=false
-            attempt=0
-            while [ "$attempt" -lt 24 ]; do
-              status=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' avioa-backend)
-              running=$(docker inspect -f '{{.State.Running}}' avioa-backend)
-              if [ "$status" = healthy ] && [ "$running" = true ]; then healthy=true; break; fi
-              if [ "$running" != true ] || [ "$status" = unhealthy ] || [ "$status" = no-healthcheck ]; then break; fi
-              attempt=$((attempt + 1))
-              sleep 5
-            done
-            if [ "$healthy" != true ]; then
+            if ! wait_backend; then
               echo 'El backend no alcanzó el estado healthy.'
               exit 1
             fi
+
+            retries=0
+            until check_ready; do
+              retries=$((retries + 1))
+              if [ "$retries" -ge 3 ]; then
+                echo 'Falló /health/ready. Revisar PostgreSQL, Redis y la cola de pagos.'
+                exit 1
+              fi
+              sleep 3
+            done
 
             # Verifica acceso autenticado a la API sin mostrar el token.
             docker exec avioa-backend node -e '
@@ -144,6 +181,7 @@ jobs:
              console.log("API del cazador: conexión autenticada OK");
             })().catch(()=>{console.error("Falló la comprobación de la API privada del cazador");process.exitCode=1;});'
 
+            reload_proxy
             trap - EXIT
             echo 'Backend healthy; despliegue comprobado.'
             if [ "$HAVE_BACKUP" = true ]; then echo "Contenedor anterior conservado: $BACKUP"; fi
