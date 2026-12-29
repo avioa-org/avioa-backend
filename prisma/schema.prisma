@@ -2217,3 +2217,85 @@ model AviClickAdvisor {
 
   @@map("avi_click_advisors")
 }
+
+model ExternalAgent {
+  agentId         String            @id @default(uuid()) @map("agent_id")
+  name            String            @unique
+  description     String?
+  isActive        Boolean           @default(true) @map("is_active")
+  rateLimitPerMin Int               @default(120) @map("rate_limit_per_min")
+  allowedIps      String[]          @default([]) @map("allowed_ips")
+  createdBy       String?           @map("created_by")
+  createdAt       DateTime          @default(now()) @map("created_at")
+  updatedAt       DateTime          @updatedAt @map("updated_at")
+  apiKeys         ApiKey[]
+  permissions     AgentPermission[]
+  accessLogs      ApiAccessLog[]
+
+  @@index([isActive])
+  @@map("external_agents")
+}
+
+model ApiKey {
+  apiKeyId   String         @id @default(uuid()) @map("api_key_id")
+  agentId    String         @map("agent_id")
+  name       String
+  keyPrefix  String         @map("key_prefix")
+  keyHash    String         @unique @map("key_hash")
+  isActive   Boolean        @default(true) @map("is_active")
+  expiresAt  DateTime?      @map("expires_at")
+  revokedAt  DateTime?      @map("revoked_at")
+  lastUsedAt DateTime?      @map("last_used_at")
+  createdBy  String?        @map("created_by")
+  createdAt  DateTime       @default(now()) @map("created_at")
+  updatedAt  DateTime       @updatedAt @map("updated_at")
+  agent      ExternalAgent  @relation(fields: [agentId], references: [agentId], onDelete: Cascade)
+  accessLogs ApiAccessLog[]
+
+  @@index([agentId])
+  @@index([isActive, expiresAt, revokedAt])
+  @@map("api_keys")
+}
+
+model AgentPermission {
+  agentPermissionId String        @id @default(uuid()) @map("agent_permission_id")
+  agentId           String        @map("agent_id")
+  module            String
+  operations        String[]
+  createdAt         DateTime      @default(now()) @map("created_at")
+  updatedAt         DateTime      @updatedAt @map("updated_at")
+  agent             ExternalAgent @relation(fields: [agentId], references: [agentId], onDelete: Cascade)
+
+  @@unique([agentId, module])
+  @@index([agentId])
+  @@index([module])
+  @@map("agent_permissions")
+}
+
+model ApiAccessLog {
+  logId        String         @id @default(uuid()) @map("log_id")
+  agentId      String?        @map("agent_id")
+  apiKeyId     String?        @map("api_key_id")
+  keyPrefix    String?        @map("key_prefix")
+  module       String?
+  operation    String?
+  method       String
+  path         String
+  statusCode   Int            @map("status_code")
+  durationMs   Int            @map("duration_ms")
+  ipAddress    String?        @map("ip_address")
+  userAgent    String?        @map("user_agent")
+  requestId    String?        @map("request_id")
+  errorMessage String?        @map("error_message")
+  metadata     Json?
+  createdAt    DateTime       @default(now()) @map("created_at")
+  agent        ExternalAgent? @relation(fields: [agentId], references: [agentId], onDelete: SetNull)
+  apiKey       ApiKey?        @relation(fields: [apiKeyId], references: [apiKeyId], onDelete: SetNull)
+
+  @@index([agentId, createdAt])
+  @@index([apiKeyId, createdAt])
+  @@index([module, operation, createdAt])
+  @@index([statusCode, createdAt])
+  @@index([createdAt])
+  @@map("api_access_logs")
+}
