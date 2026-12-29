@@ -343,9 +343,11 @@ export class FlightBlockingsService {
       console.log(`[DIAGNÓSTICO] Bloqueos en BD: ${board.blocks.length}`);
       console.log(`[DIAGNÓSTICO] Alertas generadas: ${board.alerts.length}`);
 
-      const canViewZeroAvailability = actor.userId
-        ? await this.canViewZeroAvailability(actor.userId)
-        : false;
+      const canViewZeroAvailability =
+        actor.permissions.includes('flight-blockings:view-zero') ||
+        (actor.userId
+          ? await this.canViewZeroAvailability(actor.userId)
+          : false);
       const visibleBoard = {
         ...board,
         blocks: board.blocks.filter(
@@ -565,33 +567,33 @@ export class FlightBlockingsService {
             const reopenPayment = departureChanged;
             const reopenNames = departureChanged || capacityChanged;
 
-          const existingDrive = existingRecord.drive;
-          const incomingDrive = row.drive ?? existingDrive;
+            const existingDrive = existingRecord.drive;
+            const incomingDrive = row.drive ?? existingDrive;
 
-          const updatedDrive =
-            preserveRemainingDrive(existingDrive, incomingDrive) ??
-            ((capacityChanged || !existingDrive) &&
-            row.capacity !== null &&
-            row.capacity !== undefined &&
-            incomingDrive &&
-            typeof incomingDrive === 'object' &&
-            !Array.isArray(incomingDrive)
-              ? {
-                  ...incomingDrive,
-                  inventoryMode: 'total',
-                }
-              : existingDrive &&
-                  typeof existingDrive === 'object' &&
-                  !Array.isArray(existingDrive) &&
-                  existingDrive.inventoryMode === 'total' &&
-                  incomingDrive &&
-                  typeof incomingDrive === 'object' &&
-                  !Array.isArray(incomingDrive)
+            const updatedDrive =
+              preserveRemainingDrive(existingDrive, incomingDrive) ??
+              ((capacityChanged || !existingDrive) &&
+              row.capacity !== null &&
+              row.capacity !== undefined &&
+              incomingDrive &&
+              typeof incomingDrive === 'object' &&
+              !Array.isArray(incomingDrive)
                 ? {
                     ...incomingDrive,
                     inventoryMode: 'total',
                   }
-                : incomingDrive);
+                : existingDrive &&
+                    typeof existingDrive === 'object' &&
+                    !Array.isArray(existingDrive) &&
+                    existingDrive.inventoryMode === 'total' &&
+                    incomingDrive &&
+                    typeof incomingDrive === 'object' &&
+                    !Array.isArray(incomingDrive)
+                  ? {
+                      ...incomingDrive,
+                      inventoryMode: 'total',
+                    }
+                  : incomingDrive);
 
             await tx.flightBlocking.update({
               where: { id: existingRecord.id },
@@ -1318,4 +1320,3 @@ export class FlightBlockingsService {
     console.log(`Reservas de vuelo sincronizadas correctamente desde Webhook.`);
   }
 }
-
