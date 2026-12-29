@@ -45,6 +45,7 @@ import { MedellinAppointmentsModule } from './modules/medellin-appointments/mede
 import { DirectorioModule } from './modules/directorio/directorio.module';
 import { GoogleCalendarModule } from './modules/google-calendar/google-calendar.module';
 import { AviClickModule } from './modules/avi-click/avi-click.module';
+import { ExternalAccessModule } from './modules/external-access/external-access.module';
 
 @Module({
   imports: [
@@ -100,6 +101,7 @@ import { AviClickModule } from './modules/avi-click/avi-click.module';
     DirectorioModule,
     GoogleCalendarModule,
     AviClickModule,
+    ExternalAccessModule,
   ],
   controllers: [],
   providers: [
