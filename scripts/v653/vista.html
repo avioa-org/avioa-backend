@@ -1,0 +1,149 @@
+<!doctype html><html lang="es"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https://cdn.travelconline.com; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<meta name="referrer" content="no-referrer">
+<title>aVioa · Ofertas extraordinarias</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#fafbfc;color:#15283d;font:14px/1.5 'Segoe UI',Arial,sans-serif}header{background:white;border-bottom:1px solid #e1e6ed}header div,main{max-width:1360px;margin:auto;padding:20px 4%}header div,.line,footer,.tools{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header div{padding-block:13px}header b{color:#007cab;font-size:21px;margin-right:18px;letter-spacing:-1px}header span,small,.hint{color:#526578;font-size:13px}h1,h2,h3,p{margin:0}h1{font-size:clamp(24px,3vw,32px);letter-spacing:-.9px;line-height:1.25}h2{font-size:19px;margin:25px 0 13px}h3{line-height:1.28;font-size:18px;letter-spacing:-.3px}main{padding-top:30px;padding-bottom:70px}button,select,input{font:inherit;color:inherit;border:1px solid #d8e1e8;border-radius:9px;background:white;padding:10px 12px;min-width:0}button,summary,select{cursor:pointer}button:hover,a:hover{color:#005f88;border-color:#0083ae}button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #16a9d8;outline-offset:3px}a,.link,summary{color:#0075a8;font-weight:600;text-decoration:none}summary{padding:10px 0}.link{background:none;border:none;padding:3px 0}.primary{background:#007eae;border-color:#007eae;color:white;font-weight:600}.primary:hover{background:#006990;color:white}.filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;background:white;border:1px solid #e1e7ed;padding:16px;border-radius:15px;margin:22px 0 14px}.filters label{display:grid;gap:5px;font-size:12px;font-weight:600;color:#526578}.filters select,.filters input{width:100%;font-size:14px;font-weight:400;color:#15283d}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(325px,100%),1fr));gap:20px}.card,.panel{border:1px solid #dfe6eb;border-radius:16px;overflow:hidden;background:white}.card{padding:0;text-align:left;display:flex;flex-direction:column;transition:box-shadow .18s,transform .18s;box-shadow:0 3px 8px #23395605}.card:hover{box-shadow:0 8px 24px #243e5615;transform:translateY(-2px);color:inherit}.photo{position:relative;width:100%;aspect-ratio:1.96;background:linear-gradient(140deg,#e2f0f6,#cee9ea);overflow:hidden;display:grid;place-items:center;color:#37627a}.photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.badge{position:absolute;left:12px;top:12px;background:white;border-radius:24px;padding:5px 11px;font-size:12px;font-weight:650;box-shadow:0 1px 4px #0001}.gold{background:#fff2ca;color:#734800}.body{padding:17px;display:flex;flex-direction:column;gap:9px;flex:1;width:100%}.route{font-size:13px;color:#00739c;font-weight:600}.tags{display:flex;flex-wrap:wrap;gap:6px}.tag{background:#eff4f7;color:#405367;padding:4px 9px;border-radius:6px;font-size:12px}.ai{color:#006958;background:#e1f6ec;font-weight:650}footer{border-top:1px solid #e7edf2;padding-top:12px;margin-top:auto}strong{font-size:24px;line-height:1.3;letter-spacing:-.6px}footer small{display:block;font-size:12px}.arrow{color:#0079ac;font-weight:650}.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:24px;margin-top:20px;align-items:start}.panel{padding:18px;margin-bottom:12px;overflow-wrap:anywhere}.panel>*+*{margin-top:10px}.chosen{border:2px solid #0085b6;background:#f3fafe}.gallery{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:6px}.gallery button{padding:0;border-radius:7px;aspect-ratio:1.4}.hero{border-radius:13px;aspect-ratio:1.52}.copy{white-space:pre-line;line-height:1.65}.note{background:#fff7e5;color:#755316;padding:9px 12px;border-radius:8px;font-size:13px}.tools{justify-content:flex-start}.split h2{margin:0 0 14px}.panel details{border-top:1px solid #e6ebef}.back{margin-bottom:16px}.muted{color:#607285}.line + .line{margin-top:6px}
+@media(max-width:830px){.filters{grid-template-columns:1fr 1fr}.split{grid-template-columns:1fr}.hero{aspect-ratio:1.9}.grid{gap:14px}main{padding-top:20px}}
+</style>
+<header><div><span><b>aVioa</b> Catálogo de ofertas</span><span>Histórico privado · Disponibilidad sin confirmar</span></div></header>
+<main><div id="list"><h1>Ofertas extraordinarias</h1><div class="filters"></div><div class="line"><span id="count"></span><button class="link" id="reset">Limpiar filtros</button></div><div id="groups"></div></div><div id="detail" hidden></div></main>
+<script>
+/*QUEUE*/
+const data=/*DATA*/;
+const $=s=>document.querySelector(s), controls={}, q=new Queue();
+const money=n=>'$'+n.toLocaleString('es-CO');
+const date=(s,year=true)=>new Date(s.slice(0,10)+'T12:00:00Z').toLocaleDateString('es-CO',{day:'numeric',month:'short',year:year?'numeric':undefined,timeZone:'UTC'});
+const range=x=>date(x.departure,x.departure.slice(0,4)!==x.back.slice(0,4))+' – '+date(x.back);
+const route=x=>x.destination+' desde '+x.origin;
+const key=x=>x.day+'|'+x.id;
+const norm=v=>v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+function add(p,t,v='',c=''){const el=document.createElement(t);el.textContent=v;el.className=c;p.append(el);return el}
+function btn(p,title,fn,c=''){const b=add(p,'button',title,c);b.onclick=fn;return b}
+function filter(k,title,a){
+ const w=add($('.filters'),'label',title),e=controls[k]=add(w,a?'select':'input');
+ if(a)for(const v of a){const o=add(e,'option',k==='day'?date(v):v);o.value=v}
+ else{e.type=k==='price'?'number':'search';e.placeholder=k==='price'?'Sin límite':'Buscar por nombre';if(k==='price')e.min=0}
+ e.oninput=draw;
+}
+const rows=Object.values(data.days).flat();
+filter('day','Fecha de consulta',Object.keys(data.days).sort().reverse());
+for(const [k,t] of Object.entries({origin:'Ciudad de salida',destination:'Destino',board:'Alimentación',nights:'Noches',category:'Categoría'}))
+ filter(k,t,['Todos',...new Set(rows.map(r=>String(r[k])).sort((a,b)=>a.localeCompare(b,'es',{numeric:true})))]);
+filter('price','Máximo por persona (COP)');filter('hotel','Hotel');
+$('#reset').onclick=()=>{for(const [k,e] of Object.entries(controls))if(k!=='day')e.value=k==='hotel'||k==='price'?'':'Todos';draw()};
+function picture(box,urls,title){
+ box.replaceChildren();add(box,'span',title);
+ const img=add(box,'img');img.alt=title;img.loading='lazy';img.referrerPolicy='no-referrer';
+ let i=0;function change(){if(i<urls.length)img.src=urls[i++];else img.remove()}
+ img.onerror=change;change();
+}
+function tags(box,x){
+ const w=add(box,'div','','tags');
+ add(w,'span',x.board,'tag'+(x.board==='Todo incluido'?' ai':''));
+ add(w,'span',x.includes?'Con traslados':'Sin traslados','tag');
+}
+const rank=x=>x.category==='Extraordinaria'?0:x.news?1:x.category==='Oportunidad especial'?2:3;
+const cheap=(a,b)=>a.price-b.price||a.departure.localeCompare(b.departure);
+let savedPosition=0,focusCard;
+function draw(){
+ const items=data.days[controls.day.value].filter(x=>q.pending.get(key(x))!=='report'&&Object.entries(controls).every(([k,e])=>k==='price'?(!e.value||x.price<=Number(e.value)):k==='hotel'?norm(x.hotel).includes(norm(e.value.trim())):e.value==='Todos'||String(x[k])===e.value));
+ const groups=new Map();
+ for(const x of items.sort(cheap)){const k=JSON.stringify([x.origin,x.destination,x.code]);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(x)}
+ $('#count').textContent=groups.size+' opciones de hotel y salida · '+items.length+' tarifas';
+ const root=$('#groups');root.replaceChildren();
+ if(!items.length)add(root,'h2','Sin coincidencias. Prueba con otros filtros.');
+ ['Extraordinarias','Novedades del día','Oportunidades especiales','Mejores precios por destino'].forEach((label,i)=>{
+ const list=[...groups.values()].filter(a=>Math.min(...a.map(rank))===i);
+ if(!list.length)return;
+ if(i===3)list.sort((a,b)=>a[0].destination.localeCompare(b[0].destination,'es')||cheap(a[0],b[0]));
+ add(root,'h2',label+' · '+list.length);
+ const grid=add(root,'div','','grid');
+ for(const group of list){
+ const x=group.find(v=>rank(v)===i);
+ const b=btn(grid,'',()=>{savedPosition=window.scrollY;focusCard=b;detail(group,x)},'card');
+ const photo=add(b,'div','','photo');picture(photo,data.hotels[x.code]?.images||[],x.destination);
+ add(photo,'span',x.category,'badge'+(i===0?' gold':''));
+ const body=add(b,'div','','body');
+ add(body,'div',route(x),'route');add(body,'h3',x.hotel);
+ add(body,'div',range(x)+' · '+x.nights+' noches','muted');tags(body,x);
+ const bottom=add(body,'footer'),p=add(bottom,'div');
+ add(p,'strong',money(x.price));add(p,'small','COP por persona');
+ add(bottom,'span',group.length===1?'Ver oferta →':'Ver '+group.length+' tarifas →','arrow');
+ }
+ });
+}
+function closeDetail(){
+ $('#detail').hidden=true;$('#list').hidden=false;
+ if(focusCard?.isConnected)focusCard.focus({preventScroll:true});
+ window.scrollTo(0,savedPosition);
+}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#detail').hidden)closeDetail()});
+function fold(p,title,copy){
+ const d=add(p,'details');add(d,'summary',title);
+ if(copy)add(d,'div',copy,'copy');return d;
+}
+function detail(group,x,initial=true){
+ const root=$('#detail');$('#list').hidden=true;root.hidden=false;root.replaceChildren();
+ const back=btn(root,'← Volver a las ofertas',closeDetail,'link back');
+ add(root,'p',route(x),'route');add(root,'h1',x.hotel);
+ const split=add(root,'div','','split'),left=add(split,'div'),right=add(split,'div');
+ const info=data.hotels[x.code]||{},images=info.images||[];
+ const hero=add(left,'div','','photo hero');picture(hero,images,x.hotel);
+ if(images.length>1){
+ const thumbs=add(left,'div','','gallery');
+ images.forEach((url,i)=>{const b=btn(thumbs,'',()=>picture(hero,[url],x.hotel),'photo');picture(b,[url],'Foto '+(i+1))});
+ }
+ const text=add(left,'section','','panel');
+ add(text,'h3','Sobre el hotel');
+ if(info.description)add(text,'p',info.description,'copy');
+ else add(text,'p','Descripción pendiente de confirmar.');
+ if(info.services)fold(text,'Instalaciones y servicios',info.services);
+ if(info.rules)fold(text,'Políticas del alojamiento',info.rules);
+ add(right,'h2','Fechas y tarifas');
+ const selected=add(right,'div');
+ const plan=add(left,'section','','panel');
+ function choose(y){
+ plan.replaceChildren();selected.replaceChildren();
+ add(plan,'h3','Cómo se arma el plan');
+ add(plan,'p',y.origin+' → '+y.destination+' · '+range(y));
+ add(plan,'p',y.nights+' noches · '+(y.room||'Habitación por confirmar'));
+ tags(plan,y);
+ if(!y.includes)add(plan,'p','No incluye traslados. Cotízalos por separado.','note');
+ const d=fold(plan,'Ver desglose por persona');
+ for(const [label,value] of [['Vuelo',y.flight],['Alojamiento',y.stay],['Traslados',y.includes?y.transfer:null],['Asistencia médica',y.medical],['Total',y.price]]){
+ if(value===null)continue;
+ const line=add(d,'div','','line');add(line,'span',label);add(line,'b',money(value));
+ }
+ add(plan,'p','Captura del '+date(y.day)+' · Consulta el precio y la disponibilidad antes de cotizar.','hint');
+ const actions=add(plan,'div','','tools');
+ const verify=btn(actions,q.pending.has(key(y))?'Solicitud simulada':'Verificar ahora',()=>{q.request(key(y));verify.textContent='Solicitud simulada'},'primary');
+ btn(actions,'Reportar inconsistencia',()=>{
+ q.request(key(y),'report');draw();
+ const rest=group.filter(v=>v.id!==y.id);
+ if(rest.length)detail(rest,rest[0]);else closeDetail();
+ });
+ add(plan,'small','Ensayo local. Reportar oculta esta tarifa hasta recargar. No se envían solicitudes.');
+ for(const v of group){
+ const card=add(selected,'article','','panel'+(v===y?' chosen':''));
+ add(card,'p',v.category,'route');
+ add(card,'h3',range(v)+' · '+v.nights+' noches');
+ add(card,'p',v.room||'Habitación por confirmar');tags(card,v);
+ const price=add(card,'div','','line');
+ const amount=add(price,'div');add(amount,'strong',money(v.price));add(amount,'small',' COP por persona');
+ const chooseBtn=btn(price,v===y?'Seleccionada':'Seleccionar',()=>choose(v),v===y?'':'primary');
+ chooseBtn.disabled=v===y;
+ const msg=v.free===1?'Cancelación gratuita'+(v.until?' hasta '+v.until:' · confirmar plazo'):v.free===0?'No reembolsable':'Confirmar condiciones de cancelación';
+ fold(card,'Cancelación y condiciones',[msg,v.cancellation,v.penalty].filter(Boolean).join('\n'));
+ const links=add(card,'div','','tools');
+ for(const [label,url] of [['Ver vuelo ↗',v.air],['Consultar hotel ↗',v.booking]])if(url){
+ const a=add(links,'a',label);a.href=url;a.target='_blank';a.rel='noopener noreferrer';
+ }
+ }
+ }
+ choose(x);
+ if(initial){back.focus({preventScroll:true});window.scrollTo(0,0)}
+}
+draw();
+</script></html>
