@@ -1,4 +1,5 @@
 import {
+  group,
   withFloors,
   cards,
   addDay,
@@ -21,6 +22,7 @@ export type Feed = {
   latest: string | null;
   samples: number;
   items: Item[];
+  observations?: Map<string, Record<string, any>>;
   checkedAt: number;
 };
 export class ExtraordinaryFeed {
@@ -116,16 +118,19 @@ export class ExtraordinaryFeed {
         where: { captureDate: day },
         select: { payload: true },
       });
+      const rows = prepare(
+        selectRows(JSON.parse(current.payload), { now }).current,
+      );
+      result.observations = new Map();
+      for (const row of rows) {
+        const k = group(row);
+        if (!k || String(row.fecha_consulta).slice(0, 10) !== day) continue;
+        const id = JSON.stringify([k, row.ida, row.regreso]);
+        if ((result.observations.get(id)?.id ?? 0) < row.id)
+          result.observations.set(id, row);
+      }
       result.items = withFloors(
-        cards(
-          detect(
-            this.history,
-            day,
-            prepare(selectRows(JSON.parse(current.payload), { now }).current),
-            price,
-            10,
-          ),
-        ),
+        cards(detect(this.history, day, rows, price, 15)),
         this.history,
         day,
       );

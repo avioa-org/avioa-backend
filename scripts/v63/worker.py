@@ -14,6 +14,8 @@ import sys
 import time
 from zoneinfo import ZoneInfo
 
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+from operation64 import capture, operating, remaining, DAILY
 TZ = ZoneInfo("America/Bogota")
 ROOT = Path("/opt/infra/projects")
 FLIGHTS, HOTELS = ROOT/"searchapi_vuelos", ROOT/"cazador_ofertas"
@@ -31,8 +33,8 @@ def sql(query, **args):
         cmd.extend(["-v",k+"="+str(v)])
     return subprocess.run(cmd,input=query,text=True,check=True,timeout=20,capture_output=True).stdout.strip()
 
-CLAIM="SELECT avioa63_claim();"
-FINISH="SELECT avioa63_finish(:'id',:'token'::int,convert_from(decode(:'payload','hex'),'UTF8')::jsonb);"
+CLAIM="SELECT avioa64_claim();"
+FINISH="SELECT avioa64_finish(:'id',:'token'::int,convert_from(decode(:'payload','hex'),'UTF8')::jsonb);"
 
 def calm():
     sys.path.insert(0,str(HOTELS))
@@ -74,24 +76,16 @@ def flight(r):
     pair=dict(ida=r["departure"],regreso=r["returnDate"],noches=r["nights"],precio_est=0)
     journal=HOME/"consumo.sqlite"
     day=now().date()
-    month=day.strftime('%Y-%m')
-    def count(path,period):
-        with contextlib.closing(sqlite3.connect(path.as_uri()+"?mode=ro",uri=True,timeout=1)) as db:
-            return db.execute("SELECT count(*) FROM attempts WHERE "+period[0],(period[1],)).fetchone()[0]
-    def remaining():
-        paths=[cfg.SEARCHAPI_STATE,Path.home()/'.avioa-solo-vuelos-v53/consumo.sqlite',journal]
-        monthly=sum(count(p,('month=?',month)) for p in paths)
-        daily=count(journal,("date(ts,'unixepoch','-5 hours')=?",day.isoformat()))
-        return min(300-daily, min(cfg.SEARCHAPI_MONTHLY_LIMIT,90000)-monthly-2700)
+    paths=[cfg.SEARCHAPI_STATE,Path.home()/'.avioa-solo-vuelos-v53/consumo.sqlite',journal]
     class Limited(Cliente):
         def buscar(self, params, tipo="search", cache=False):
             return super().buscar(dict(params,no_cache="true"),tipo=tipo,cache=False)
         def _pedir(self,*args,**kwargs):
-            if now().date()!=day or remaining()<1:
+            if now().date()!=day or remaining(paths,now(),cfg.SEARCHAPI_MONTHLY_LIMIT)<1:
                 from searchapi_client.client import LimiteAgotado
                 raise LimiteAgotado("Reserva de operación")
             return super()._pedir(*args,**kwargs)
-    with contextlib.closing(Limited(cfg.SEARCHAPI_KEY,journal,12,9000,timeout=20,pause=max(1,cfg.PAUSA_SEG))) as cli:
+    with contextlib.closing(Limited(cfg.SEARCHAPI_KEY,journal,12,DAILY*31,timeout=20,pause=max(1,cfg.PAUSA_SEG))) as cli:
         if dest=='GIG':
             plans=rio.evaluar(cli,route,pair,{r["nights"]})
             if not plans:return None
@@ -160,6 +154,7 @@ def evaluate(card,v,data):
                 priority=True,attention=any(x['warnings'] for x in found)))
 
 def invoke(root,mode,r):
+    if not operating(now()):raise Diagnostic('fuera_horario')
     proc=subprocess.run([str(root/'.venv/bin/python'),'-I','-B',str(Path(__file__).resolve()),mode],
         input=json.dumps(r),text=True,cwd=root,timeout=380,check=False,capture_output=True)
     if proc.returncode:
@@ -222,7 +217,7 @@ def assess(card,v,data,day):
         if board==base:
             result=check
         elif check['status']=='Disponible':
-            scope=[day,card['origin'],card['airport'],card['code'],card['departure'],card['returnDate'],card['nights'],board,card['transfer']]
+            scope=[card['origin'],card['airport'],card['code'],card['departure'],card['returnDate'],card['nights'],board,card['transfer']]
             key=hashlib.sha256(json.dumps(scope,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
             additional.append(dict(id=key,offer=check['offer']))
     result.update(prices=observed,additional=additional)
@@ -287,19 +282,20 @@ def run():
     with (HOME/'worker.lock').open('a') as lock:
         try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:return
-        if not calm():return
+        if not operating(now()) or not calm():return
         raw=sql(CLAIM)
         if not raw:return
         job=json.loads(raw)
-        result=verify(job)
+        result=capture(job,ROOT,now(),evaluate) or verify(job)
         print(job["id"][:10],json.dumps(result.get("trace",[]),ensure_ascii=False),flush=True)
         applied=sql(FINISH,id=job["id"],token=job["token"],result=json.dumps(result,allow_nan=False))
         print(job["id"][:10],result["status"] if applied=="t" else "Resultado obsoleto ignorado")
 
 if __name__=='__main__':
     mode=sys.argv[1] if len(sys.argv)==2 else ''
-    if os.environ.get('AVIOA_V63_LIVE')!='1' or mode not in ('--live','flight','hotel'):
+    if os.environ.get('AVIOA_V64_LIVE')!='1' or mode not in ('--live','flight','hotel'):
         sys.exit('Consultas reales desactivadas')
+    if not operating(now()):sys.exit('Fuera de horario')
     if mode=='--live':
         run()
     else:

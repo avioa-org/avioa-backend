@@ -1,6 +1,8 @@
 import { Interval } from '@nestjs/schedule';
 import {
   reportAlert,
+  requestCheck,
+  activity,
   enabled,
   remember,
   listAlerts,
@@ -96,11 +98,30 @@ export class HunterCatalogService {
     private readonly offers: OffersManagerNativeService,
   ) {}
   private feed?: ExtraordinaryFeed;
-  @Interval(180000)
+  @Interval(300000)
   async captureAlerts() {
     if (!enabled()) return;
+    const hhmm = Number(
+      new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'America/Bogota',
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+      })
+        .format(new Date())
+        .replace(':', ''),
+    );
+    if (hhmm < 730 || hhmm >= 2100) return;
     this.feed ??= new ExtraordinaryFeed(this.prisma, this.data);
     await remember(this.prisma, await this.feed.get());
+  }
+  verify(user: ICurrentUser, body: Record<string, unknown>) {
+    this.offers.policy.assertRead(user);
+    return requestCheck(this.prisma, body, String(user.userId));
+  }
+  activity(user: ICurrentUser, body: Record<string, unknown>) {
+    this.offers.policy.assertRead(user);
+    return activity(this.prisma, body, String(user.userId));
   }
   report(user: ICurrentUser, body: Record<string, unknown>) {
     this.offers.policy.assertRead(user);
@@ -119,6 +140,8 @@ export class HunterCatalogService {
       history,
       badge,
       this.offers.policy.session(user).canUpdate,
+      user.role === 'ADMIN' ||
+        (user.isLeader && this.offers.policy.isApprover(user)),
     );
   }
   async snapshot(user: ICurrentUser, filters: CatalogFilters = {}) {

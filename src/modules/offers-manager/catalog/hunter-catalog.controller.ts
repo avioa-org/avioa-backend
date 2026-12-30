@@ -40,6 +40,22 @@ export class HunterCatalogController {
   ) {
     return this.catalog.extraordinary(user, history === '1', badge === '1');
   }
+  @Post('native/catalog/extraordinary/verify')
+  @HttpCode(200)
+  verify(
+    @CurrentUser() user: ICurrentUser,
+    @Body() body: Record<string, unknown>,
+  ) {
+    return this.catalog.verify(user, body);
+  }
+  @Post('native/catalog/extraordinary/activity')
+  @HttpCode(200)
+  activity(
+    @CurrentUser() user: ICurrentUser,
+    @Body() body: Record<string, unknown>,
+  ) {
+    return this.catalog.activity(user, body);
+  }
   @Post('native/catalog/extraordinary/report')
   @HttpCode(200)
   report(

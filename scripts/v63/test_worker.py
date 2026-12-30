@@ -24,6 +24,7 @@ try:w.evaluate(r,dict(v,origen="BOG"),h)
 except ValueError:pass
 else:raise AssertionError("Cambio de origen")
 with tempfile.TemporaryDirectory() as d,patch.object(w,'HOME',Path(d)),patch.object(w,'sql') as db,patch.object(w,'invoke') as fetch,patch.object(w,'calm') as calm:
+    w.operating=lambda _:True
     calm.return_value=False
     w.run()
     db.assert_not_called()
