@@ -26,7 +26,11 @@ export async function remember(db: PrismaService, feed: Feed) {
             card.departure,
             card.returnDate,
             card.nights,
-            card.board,
+            card.board
+              .normalize('NFC')
+              .trim()
+              .toUpperCase()
+              .replace(/\s+/g, ' '),
             card.transfer,
           ]),
         )
@@ -75,6 +79,7 @@ export async function listAlerts(
  SELECT id,day::text AS day,verified AS card,state,version,checked,expires,phase
  FROM avioa_v63_live ORDER BY (verified->>'drop')::numeric DESC`;
   const items = rows.map((r) => {
+    delete r.card.floors;
     const key = feed.day + '|' + r.id + '|' + r.card.price;
     if (badge) return { key, attention: r.card.attention, expires: r.expires };
     return {

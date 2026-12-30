@@ -1,4 +1,11 @@
-import { cards, addDay, detect, since, type History } from './extraordinary';
+import {
+  withFloors,
+  cards,
+  addDay,
+  detect,
+  since,
+  type History,
+} from './extraordinary';
 import { selectRows, todayAt } from './hunter-selection';
 import {
   hunterServiceRate,
@@ -109,14 +116,18 @@ export class ExtraordinaryFeed {
         where: { captureDate: day },
         select: { payload: true },
       });
-      result.items = cards(
-        detect(
-          this.history,
-          day,
-          prepare(selectRows(JSON.parse(current.payload), { now }).current),
-          price,
-          10,
+      result.items = withFloors(
+        cards(
+          detect(
+            this.history,
+            day,
+            prepare(selectRows(JSON.parse(current.payload), { now }).current),
+            price,
+            10,
+          ),
         ),
+        this.history,
+        day,
       );
     }
     this.cache = result;

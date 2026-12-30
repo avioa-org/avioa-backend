@@ -275,3 +275,57 @@ export function rolling(days: Map<string, History>, day: string) {
   }
   return history;
 }
+
+// Only the minimum for each exact product, never the prices for a different board.
+export function withFloors(
+  items: ReturnType<typeof cards>,
+  history: History,
+  day: string,
+) {
+  const from = since(day);
+  const index = new Map<
+    string,
+    Array<{
+      room: string;
+      board: string;
+      previous: number;
+      samples: number;
+      referenceDay: string;
+      referenceDeparture: string;
+    }>
+  >();
+  for (const [key, f] of history) {
+    if (
+      f.count < MIN_DAYS ||
+      f.last >= day ||
+      f.capture < from ||
+      f.capture > f.last
+    )
+      continue;
+    const [o, d, h, board, room, nights, transfer] = JSON.parse(key);
+    const scope = JSON.stringify([o, d, h, nights, transfer]);
+    const list = index.get(scope) ?? [];
+    list.push({
+      room,
+      board,
+      previous: f.price,
+      samples: f.count,
+      referenceDay: f.capture,
+      referenceDeparture: f.departure,
+    });
+    index.set(scope, list);
+  }
+  return items.map((c) => ({
+    ...c,
+    floors:
+      index.get(
+        JSON.stringify([
+          norm(c.origin),
+          norm(c.airport),
+          c.code,
+          c.nights,
+          c.transfer,
+        ]),
+      ) ?? [],
+  }));
+}

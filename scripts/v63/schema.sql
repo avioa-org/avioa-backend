@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS avioa_v63 (
  CHECK (phase IN ('Pendiente','Disponible','Reportada','Reintento','Archivada')),
  CHECK (state IN ('Nueva','En revisión','Oferta comercial creada','Descartada'))
 );
+ALTER TABLE avioa_v63 ADD COLUMN IF NOT EXISTS retry_flight jsonb;
 CREATE INDEX IF NOT EXISTS avioa_v63_due ON avioa_v63(reported DESC,due) WHERE phase <> 'Archivada';
 CREATE OR REPLACE VIEW avioa_v63_live AS
  SELECT * FROM avioa_v63 WHERE phase='Disponible' AND NOT reported AND verified IS NOT NULL
@@ -24,7 +25,7 @@ BEGIN
  THEN RETURN false; END IF;
  IF EXISTS(SELECT FROM jsonb_array_elements(a.events) e WHERE e->>'actor'=who AND e->>'reportVersion'=v::text)
  THEN RETURN true; END IF;
- UPDATE avioa_v63 SET phase='Reportada',reported=true,expires=NULL,
+ UPDATE avioa_v63 SET phase='Reportada',retry_flight=NULL,reported=true,expires=NULL,
  due=CASE WHEN reported THEN due ELSE now() END,
  generation=generation+CASE WHEN reported THEN 0 ELSE 1 END,
  lease=CASE WHEN reported THEN lease ELSE NULL END,
@@ -42,13 +43,13 @@ CREATE OR REPLACE FUNCTION avioa63_claim() RETURNS jsonb LANGUAGE sql AS $$
  AND (candidate->>'departure')::date>(now() AT TIME ZONE 'America/Bogota')::date
  ORDER BY reported DESC,due,id LIMIT 1 FOR UPDATE SKIP LOCKED
  )
- UPDATE avioa_v63 a SET lease=now()+interval '16 minutes',generation=generation+1
+ UPDATE avioa_v63 a SET lease=now()+interval '30 minutes',generation=generation+1
  FROM picked WHERE a.id=picked.id
- RETURNING jsonb_build_object('id',a.id,'token',a.generation,'card',a.candidate);
+ RETURNING jsonb_build_object('id',a.id,'token',a.generation,'card',a.candidate,'day',a.day,'retryFlight',a.retry_flight);
 $$;
 
 CREATE OR REPLACE FUNCTION avioa63_finish(k text,g int,r jsonb) RETURNS boolean LANGUAGE plpgsql AS $$
-DECLARE a avioa_v63; status text:=r->>'status'; deadline timestamptz; good boolean:=false;
+DECLARE a avioa_v63; status text:=r->>'status'; deadline timestamptz; good boolean:=false; alt jsonb; item jsonb;
 BEGIN
  SELECT * INTO a FROM avioa_v63 WHERE id=k FOR UPDATE;
  IF NOT FOUND OR a.generation<>g OR a.lease IS NULL OR a.lease<=now() OR a.phase='Archivada'
@@ -67,6 +68,7 @@ BEGIN
               ELSE interval '3 hours' END);
  UPDATE avioa_v63 SET phase=CASE WHEN good THEN 'Disponible'
    WHEN status='Error técnico' AND failures<3 THEN 'Reintento' ELSE 'Archivada' END,
+ retry_flight=CASE WHEN status='Error técnico' AND failures<3 THEN r->'retryFlight' END,
  verified=CASE WHEN good THEN r->'offer' ELSE verified END,
  checked=CASE WHEN good THEN now() ELSE checked END,
  reported=CASE WHEN status='Error técnico' AND failures<3 THEN reported ELSE false END,
@@ -75,8 +77,30 @@ BEGIN
  failures=CASE WHEN good THEN 0 ELSE failures+1 END,lease=NULL,
  version=version+CASE WHEN status='Error técnico' THEN 0 ELSE 1 END,
  events=events||jsonb_build_array(jsonb_build_object('at',now(),'actor','Sistema','state',status,
- 'price',r->'offer'->'price','rooms',r->'prices','detail',r->>'detail'))
+ 'price',r->'offer'->'price','rooms',r->'prices','detail',r->>'detail','trace',r->'trace'))
  WHERE id=k;
+ -- A displaced, closed, reported or stale job cannot bypass the lease check above.
+ IF status IN ('Disponible','Sin descuento','Habitación o régimen no confirmado')
+    AND deadline>now() AND a.day=(now() AT TIME ZONE 'America/Bogota')::date THEN
+   FOR alt IN SELECT value FROM jsonb_array_elements(coalesce(r->'additional','[]'::jsonb)) LOOP
+     item:=alt->'offer';
+     IF alt->>'id' ~ '^[0-9a-f]{64}$' AND alt->>'id'<>k
+       AND (item->>'price')::numeric>0 AND (item->>'price')::numeric*100<=(item->>'previous')::numeric*85
+       AND (item->>'samples')::int>=3 AND upper(item->>'board')<>upper(a.candidate->>'board')
+       AND NOT EXISTS (SELECT 1 FROM unnest(array['origin','airport','code','departure','returnDate','nights','transfer']) t(field)
+           WHERE item->>field IS NULL OR item->>field IS DISTINCT FROM a.candidate->>field)
+       AND EXISTS (SELECT FROM jsonb_array_elements(a.candidate->'floors') f
+         WHERE upper(f->>'room')=upper(regexp_replace(trim(item->>'room'),'[[:space:]]+',' ','g'))
+         AND upper(f->>'board')=upper(regexp_replace(trim(item->>'board'),'[[:space:]]+',' ','g'))
+         AND f->'previous'=item->'previous' AND f->'samples'=item->'samples') THEN
+       INSERT INTO avioa_v63(id,day,candidate,verified,created,due,checked,expires,phase,events)
+       VALUES(alt->>'id',a.day,item||jsonb_build_object('floors',a.candidate->'floors'),item,a.created,
+        deadline,now(),deadline,'Disponible',jsonb_build_array(jsonb_build_object('at',now(),'actor','Sistema',
+        'state','Alternativa verificada','price',item->'price')))
+       ON CONFLICT DO NOTHING;
+     END IF;
+   END LOOP;
+ END IF;
  RETURN true;
 END $$;
 COMMIT;

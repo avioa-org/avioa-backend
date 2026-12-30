@@ -1,5 +1,5 @@
 """One leased check per tick. Only --live plus an explicit opt-in enables providers."""
-import asyncio
+import asyncio, hashlib, unicodedata
 import contextlib
 import datetime as dt
 import fcntl
@@ -24,12 +24,15 @@ def now():
 def sql(query, **args):
     # All values are passed via quoted psql variables. Never interpolate offer fields into SQL.
     cmd=["psql","-X","-qAt","-w","-v","ON_ERROR_STOP=1","service=avioa_v63"]
+    if 'result' in args:
+        # Keep the full payload out of argv. Hex is safe for a psql meta-command.
+        query="\\set payload "+args.pop('result').encode().hex()+"\n"+query
     for k,v in args.items():
         cmd.extend(["-v",k+"="+str(v)])
     return subprocess.run(cmd,input=query,text=True,check=True,timeout=20,capture_output=True).stdout.strip()
 
 CLAIM="SELECT avioa63_claim();"
-FINISH="SELECT avioa63_finish(:'id',:'token'::int,:'result'::jsonb);"
+FINISH="SELECT avioa63_finish(:'id',:'token'::int,convert_from(decode(:'payload','hex'),'UTF8')::jsonb);"
 
 def calm():
     sys.path.insert(0,str(HOTELS))
@@ -58,7 +61,7 @@ def calculate(r,v,hotel):
             and 0<=r['taxPercent']<=100 and r['fixedServices']>=0):
         raise ValueError("Componentes inválidos")
     total=math.floor(flight+hotel/2+math.floor((flight-fixed)*r["taxPercent"]/100+.5)+r["fixedServices"]+.5)
-    return dict(price=total,initial=r["price"],status="Igual o menor" if total<=r["price"] else "Subió")
+    return dict(price=total,initial=r.get('price'),status=('Nueva alternativa' if 'price' not in r else 'Igual o menor' if total<=r['price'] else 'Subió'))
 
 def flight(r):
     from config import settings as cfg
@@ -133,7 +136,7 @@ def evaluate(card,v,data):
             raise ValueError("Enlace no válido")
     if card['airport']=='GIG' and (dt.date.fromisoformat(card['returnDate'])-dt.datetime.fromisoformat(v['llegada_ida']).date()).days!=card['nights']:
         raise ValueError("Cambio de estancia")
-    norm=lambda x:' '.join(x.upper().split())
+    norm=normalize
     found=[]
     prices=[]
     for r in [card,*card.get("alternatives",[])]:
@@ -142,12 +145,13 @@ def evaluate(card,v,data):
         if not hotel:continue
         p=calculate(r,v,hotel)["price"]
         saved=r["previous"]-p
-        prices.append(dict(room=r["room"],price=p))
+        prices.append(dict(room=r["room"],board=r["board"],price=p))
         if 100*saved<15*r["previous"]:continue
         item=dict(r,price=p,savings=saved,drop=round(100*saved/r['previous'],2),
                   level="Excepcional" if 100*saved>=25*r["previous"] else "Extraordinaria",
                   flightUrl=v["link"],hotelUrl=data['link'])
         item.pop("alternatives",None)
+        item.pop("floors",None)
         found.append(item)
     if not found:
         return dict(status="Sin descuento" if prices else "Habitación o régimen no confirmado",prices=prices)
@@ -157,8 +161,125 @@ def evaluate(card,v,data):
 
 def invoke(root,mode,r):
     proc=subprocess.run([str(root/'.venv/bin/python'),'-I','-B',str(Path(__file__).resolve()),mode],
-        input=json.dumps(r),text=True,cwd=root,timeout=420,check=True,capture_output=True)
-    return json.loads(proc.stdout.splitlines()[-1])
+        input=json.dumps(r),text=True,cwd=root,timeout=380,check=False,capture_output=True)
+    if proc.returncode:
+        raise Diagnostic("subproceso_"+str(proc.returncode))
+    response=json.loads(proc.stdout.splitlines()[-1])
+    if isinstance(response,dict) and response.get("_failure"):
+        raise Diagnostic(response["_failure"])
+    return response
+
+
+class Diagnostic(Exception):
+    pass
+
+def classify(exc):
+    # Return bounded categories only. Browser exceptions can contain tokens and URLs.
+    if isinstance(exc,Diagnostic):return str(exc)
+    msg=str(exc).lower()
+    if 'execution context was destroyed' in msg:return 'navegacion_contexto'
+    if 'net::err_' in msg:return 'red_navegador'
+    if 'sin tarifas con condiciones' in msg:return 'politicas_sin_verificar'
+    if 'no se verific' in msg:return 'ocupacion_o_fechas'
+    if 'timeout' in type(exc).__name__.lower() or 'timeout' in msg:return 'tiempo_agotado'
+    if isinstance(exc,subprocess.CalledProcessError):return 'salida_'+str(exc.returncode)
+    return type(exc).__name__[:48]
+
+def normalize(x):
+    return ' '.join(unicodedata.normalize('NFC',x).upper().split())
+
+def assess(card,v,data,day):
+    if not v or not data or not data.get('rates') or data.get('soldOut'):
+        return evaluate(card,v,data)
+    # Each board gets an independent alert. Only freshly matched rooms may appear.
+    groups={}
+    base=normalize(card['board'])
+    for x in [card,*card.get('alternatives',[])]:
+        if normalize(x['board'])==base:
+            groups.setdefault(base,{})[normalize(x['room'])]=x
+    returned={(normalize(x['board']),normalize(x['room'])):x for x in data['rates']}
+    for f in card.get('floors',[]):
+        key=(normalize(f['board']),normalize(f['room']))
+        if key not in returned or f['samples']<3 or f['previous']<=0:continue
+        board,room=key
+        if room in groups.get(board,{}):continue
+        sample=returned[key]
+        confidence='Alta' if f['samples']>=20 else 'Media' if f['samples']>=7 else 'Baja'
+        warnings=['Menos de 7 días comparables'] if confidence=='Baja' else []
+        if re.search(r'ALL[ -]INCLUSIVE|TODO INCLUIDO',card.get('hotel',''),re.I) and not re.match(r'^(TODO INCLUIDO|ALL INCLUSIVE|AI)\b',board):
+            warnings.append('Confirmar régimen registrado')
+        row={k:card[k] for k in ('origin','airport','destination','code','hotel','nights','departure','returnDate','transfer','taxPercent','fixedServices')}
+        row.update(f,room=sample['room'],board=sample['board'],confidence=confidence,
+                   warnings=warnings,key=json.dumps([day,board,room]),discovered=True)
+        groups.setdefault(board,{})[room]=row
+    result=None
+    additional=[]
+    observed=[]
+    for board,rooms in groups.items():
+        first,*others=rooms.values()
+        check=evaluate(dict(first,alternatives=others),v,data)
+        observed.extend(check.get('prices',[]))
+        if board==base:
+            result=check
+        elif check['status']=='Disponible':
+            scope=[day,card['origin'],card['airport'],card['code'],card['departure'],card['returnDate'],card['nights'],board,card['transfer']]
+            key=hashlib.sha256(json.dumps(scope,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
+            additional.append(dict(id=key,offer=check['offer']))
+    result.update(prices=observed,additional=additional)
+    return result
+
+def verify(job):
+    card=job['card']
+    trace=[]
+    stage='control'
+    flight_info=job.get('retryFlight')
+    def fresh():
+        if not flight_info:return False
+        # Absolute timestamp for cross-process retries, fail closed on clock rollback.
+        return 0<=time.time()-flight_info['at']<600
+    def refresh():
+        nonlocal flight_info,stage
+        stage='vuelo'
+        if fresh():
+            trace.append('vuelo reutilizado')
+            return True
+        flight_info=None
+        start=time.time()
+        v=invoke(FLIGHTS,'flight',card)
+        if not v:return False
+        fields=('origen','destino','ida','regreso','moneda','precio','noches','cargo_fijo','link','llegada_ida')
+        flight_info=dict(at=start,value={k:v[k] for k in fields if k in v})
+        trace.append('vuelo nuevo')
+        return True
+    try:
+        if not refresh():return dict(status='Vuelo no confirmado',trace=trace)
+        for attempt in (1,2):
+            stage='recursos'
+            if not calm():raise Diagnostic('carga_alta')
+            if not fresh() and not refresh():return dict(status='Vuelo no confirmado',trace=trace)
+            stage='hotel'
+            try:
+                data=invoke(HOTELS,'hotel',card)
+                if not data or not (data.get('soldOut') or data.get('rates')):
+                    raise Diagnostic('sin_tarifas_verificables')
+                trace.append('hotel '+str(attempt)+' completado')
+                break
+            except Exception as e:
+                cause=classify(e)
+                trace.append('hotel '+str(attempt)+' '+cause)
+                if attempt==2 or cause in ('ocupacion_o_fechas','ImportError','ModuleNotFoundError'):raise
+                # Every invoke starts a separate Python interpreter and browser.
+        if data.get('soldOut'):return dict(status='Agotado',trace=trace)
+        if not fresh() and not refresh():return dict(status='Vuelo no confirmado',trace=trace)
+        if not fresh():raise Diagnostic('vuelo_vencido')
+        stage='comparacion'
+        result=assess(card,flight_info['value'],data,job.get('day',now().date().isoformat()))
+        return dict(result,trace=trace)
+    except Exception as e:
+        cause=classify(e)
+        result=dict(status='Error técnico',detail=stage+' · '+cause,trace=trace+[stage+' '+cause])
+        if stage in ('hotel','recursos') and fresh():result['retryFlight']=flight_info
+        return result
 
 def run():
     os.umask(0o077)
@@ -170,16 +291,8 @@ def run():
         raw=sql(CLAIM)
         if not raw:return
         job=json.loads(raw)
-        r=job["card"]
-        try:
-            v=invoke(FLIGHTS,"flight",r)
-            if v and not calm():
-                result={"status":"Error técnico","detail":"Carga alta"}
-            else:
-                data=invoke(HOTELS,"hotel",r) if v else None
-                result=evaluate(r,v,data)
-        except Exception as exc:
-            result={"status":"Error técnico","detail":type(exc).__name__}
+        result=verify(job)
+        print(job["id"][:10],json.dumps(result.get("trace",[]),ensure_ascii=False),flush=True)
         applied=sql(FINISH,id=job["id"],token=job["token"],result=json.dumps(result,allow_nan=False))
         print(job["id"][:10],result["status"] if applied=="t" else "Resultado obsoleto ignorado")
 
@@ -196,6 +309,8 @@ if __name__=='__main__':
             try:
                 response=flight(row) if mode=='flight' else asyncio.run(hotel(row))
             except Exception as e:
-                if mode!="hotel" or type(e).__name__!="SinDisponibilidad":raise
-                response={"soldOut":True}
+                if mode=="hotel" and type(e).__name__=="SinDisponibilidad":
+                    response={"soldOut":True}
+                else:
+                    response={"_failure":classify(e)}
         print(json.dumps(response,allow_nan=False))

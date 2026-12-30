@@ -52,3 +52,12 @@ assert.equal(both.find((x) => x.transfer === 'without').previous, 800);
 console.log(
   'OK V6.2 precios finales, aislamiento de traslados, aviso desde 15 % y confianza baja',
 );
+
+import {withFloors} from '../../src/modules/offers-manager/catalog/extraordinary.ts';
+const extended=withFloors(both,hist,d);
+assert.ok(extended.every(x=>x.floors.length===1&&x.floors[0].previous===x.previous));
+for(const field of ['code','airport','origin','nights','transfer']){
+  assert.equal(withFloors([{...both[0],[field]:'otro'}],hist,d)[0].floors.length,0);
+}
+assert.equal(withFloors(both,hist,'2027-05-01')[0].floors.length,0);
+console.log('OK V6.3.1 referencias independientes por hotel, ruta, duración, traslado y ventana');
