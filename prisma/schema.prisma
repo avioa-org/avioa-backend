@@ -448,6 +448,10 @@ model User {
   updatedByAuxiliaryRecord     AuxiliaryRecord[]        @relation("UpdatedByAuxiliaryRecord")
   feedCommentReactions         FeedCommentReaction[]
   aviClickAdvisor              AviClickAdvisor?
+  shiftTemplatesCreated        ShiftTemplate[]          @relation("LeaderShiftTemplates")
+  workSchedulesLed             WorkSchedule[]           @relation("LeaderWorkSchedules")
+  workScheduleEntries          WorkScheduleEntry[]      @relation("EmployeeScheduleEntries")
+  workScheduleMemberships      WorkScheduleMember[]     @relation("ScheduleMembers")
 
   @@map("users")
 }
@@ -2298,4 +2302,104 @@ model ApiAccessLog {
   @@index([statusCode, createdAt])
   @@index([createdAt])
   @@map("api_access_logs")
+}
+
+enum WorkScheduleStatus {
+  DRAFT
+  PUBLISHED
+  CLOSED
+}
+
+model ShiftTemplate {
+  shiftTemplateId String  @id @default(uuid()) @map("shift_template_id")
+  name            String  @db.VarChar(80)
+  startTime       String  @map("start_time") @db.VarChar(5)
+  endTime         String  @map("end_time") @db.VarChar(5)
+  breakMinutes    Int     @default(60) @map("break_minutes")
+  netHours        Float   @map("net_hours")
+  color           String? @db.VarChar(20)
+  leaderId        String? @map("leader_id")
+  isActive        Boolean @default(true) @map("is_active")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  leader  User?               @relation("LeaderShiftTemplates", fields: [leaderId], references: [userId], onDelete: SetNull)
+  entries WorkScheduleEntry[]
+
+  @@index([leaderId, isActive])
+  @@map("shift_templates")
+}
+
+model WorkSchedule {
+  scheduleId  String             @id @default(uuid()) @map("schedule_id")
+  leaderId    String             @map("leader_id")
+  title       String             @db.VarChar(120)
+  area        String?            @db.VarChar(80)
+  year        Int
+  month       Int
+  status      WorkScheduleStatus @default(DRAFT)
+  publishedAt DateTime?          @map("published_at")
+  closedAt    DateTime?          @map("closed_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  leader  User                @relation("LeaderWorkSchedules", fields: [leaderId], references: [userId])
+  entries WorkScheduleEntry[]
+  members WorkScheduleMember[]
+
+  @@index([leaderId, year, month])
+  @@index([year, month])
+  @@index([status])
+  @@map("work_schedules")
+}
+
+model WorkScheduleMember {
+  scheduleId String @map("schedule_id")
+  userId     String @map("user_id")
+  createdAt  DateTime @default(now()) @map("created_at")
+  schedule WorkSchedule @relation(fields: [scheduleId], references: [scheduleId], onDelete: Cascade)
+  user User @relation("ScheduleMembers", fields: [userId], references: [userId])
+
+  @@id([scheduleId, userId])
+  @@index([userId])
+  @@map("work_schedule_members")
+}
+
+model WorkScheduleEntry {
+  entryId         String   @id @default(uuid()) @map("entry_id")
+  scheduleId      String   @map("schedule_id")
+  userId          String   @map("user_id")
+  date            DateTime @db.Date
+  shiftTemplateId String?  @map("shift_template_id")
+  isOff           Boolean  @default(false) @map("is_off")
+  startTime       String?  @map("start_time") @db.VarChar(5)
+  endTime         String?  @map("end_time") @db.VarChar(5)
+  breakMinutes    Int      @default(0) @map("break_minutes")
+  netHours        Float    @default(0) @map("net_hours")
+  actualMinutes   Int?     @map("actual_minutes")
+  confirmedAt     DateTime? @map("confirmed_at")
+  confirmedBy     String?  @map("confirmed_by")
+  isSunday        Boolean  @default(false) @map("is_sunday")
+  isHoliday       Boolean  @default(false) @map("is_holiday")
+  notes           String?  @db.VarChar(255)
+
+  liquidado        Boolean   @default(false) @map("liquidado")
+  fechaLiquidacion DateTime? @map("fecha_liquidacion")
+  periodoLiquidado String?   @map("periodo_liquidado")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  schedule      WorkSchedule   @relation(fields: [scheduleId], references: [scheduleId], onDelete: Cascade)
+  user          User           @relation("EmployeeScheduleEntries", fields: [userId], references: [userId])
+  shiftTemplate ShiftTemplate? @relation(fields: [shiftTemplateId], references: [shiftTemplateId], onDelete: SetNull)
+
+  @@unique([scheduleId, userId, date])
+  @@unique([userId, date])
+  @@index([userId, date])
+  @@index([date, isSunday, isHoliday])
+  @@index([liquidado, date])
+  @@map("work_schedule_entries")
 }

@@ -19,6 +19,11 @@ import { NominaExportService } from './nomina-export.service';
 import { type Response } from 'express';
 import { FiltrosSolicitudesDto } from './dto/fiiltro-solicitudes.dto';
 import { LiquidarHorasExtraDto } from './dto/liquidar-horas-extra.dto';
+import { MallasNominaService } from './mallas-nomina.service';
+import {
+  FiltrosMallasNominaDto,
+  LiquidarMallasDto,
+} from './dto/mallas-nomina.dto';
 
 @Controller('nomina')
 @UseGuards(JwtAuthGuard, ModulePermissionGuard)
@@ -26,6 +31,7 @@ export class NominaController {
   constructor(
     private readonly nominaService: NominaService,
     private readonly nominaExportService: NominaExportService,
+    private readonly mallasNominaService: MallasNominaService,
   ) {}
 
   @Get('solicitudes')
@@ -93,5 +99,17 @@ export class NominaController {
   @RequireModule(Modules.NOMINA)
   liquidarHorasExtra(@Body() dto: LiquidarHorasExtraDto) {
     return this.nominaService.liquidarHorasExtra(dto);
+  }
+
+  @Get('mallas/liquidacion')
+  @RequireModule(Modules.NOMINA)
+  resumenMallas(@Query() filtros: FiltrosMallasNominaDto) {
+    return this.mallasNominaService.resumen(filtros);
+  }
+
+  @Patch('mallas/liquidar')
+  @RequireModule(Modules.NOMINA)
+  liquidarMallas(@Body() dto: LiquidarMallasDto) {
+    return this.mallasNominaService.liquidar(dto);
   }
 }
