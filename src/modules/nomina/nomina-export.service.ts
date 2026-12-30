@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { FiltrosNomina, NominaService } from './nomina.service';
 import * as ExcelJS from 'exceljs';
+import { MallasNominaService } from './mallas-nomina.service';
 import {
   NovedadConsolidada,
   ResumenColaborador,
@@ -22,7 +23,10 @@ const COLORES = {
 export class NominaExportService {
   private readonly formatter: Intl.DateTimeFormat;
 
-  constructor(private readonly nominaService: NominaService) {
+  constructor(
+    private readonly nominaService: NominaService,
+    private readonly mallasNominaService: MallasNominaService,
+  ) {
     this.formatter = new Intl.DateTimeFormat('es-CO', {
       timeZone: 'America/Bogota',
       year: 'numeric',
@@ -52,7 +56,97 @@ export class NominaExportService {
     this.construirHojaResumen(workbook, filtros, totales, generadoPor);
     this.construirHojaDetalle(workbook, novedades);
     this.construirHojaPorColaborador(workbook, resumen);
-
+    const mallas = await this.mallasNominaService.resumen(filtros);
+    const sheet = workbook.addWorksheet('Mallas del periodo');
+    sheet.columns = [
+      { header: 'Colaborador', key: 'nombre', width: 32 },
+      { header: 'Documento', key: 'documento', width: 18 },
+      { header: 'Área', key: 'area', width: 22 },
+      { header: 'Razón social', key: 'entidad', width: 25 },
+      { header: 'Horas programadas', key: 'horas', width: 22 },
+      {
+        header: 'Horas trabajadas confirmadas',
+        key: 'trabajadas',
+        width: 30,
+      },
+      { header: 'Dominicales', key: 'domingos', width: 15 },
+      { header: 'Fechas dominicales', key: 'fechasDomingo', width: 35 },
+      { header: 'Festivos', key: 'festivos', width: 15 },
+      { header: 'Fechas festivos', key: 'fechasFestivo', width: 35 },
+      { header: 'Horas domingo/festivo', key: 'horasRecargo', width: 25 },
+      { header: 'Horas extra aprobadas', key: 'extra', width: 25 },
+      { header: 'Novedades', key: 'novedades', width: 45 },
+    ];
+    for (const row of mallas) {
+      sheet.addRow({
+        nombre: row.user.name,
+        documento: row.user.documentNumber,
+        area: row.user.area,
+        entidad: row.user.legalEntity,
+        horas: row.horasProgramadas,
+        trabajadas: row.horasTrabajadas,
+        domingos: row.cantidadDominicales,
+        fechasDomingo: row.domingos.join(', '),
+        festivos: row.cantidadFestivos,
+        fechasFestivo: row.festivos.join(', '),
+        horasRecargo: row.horasDominicalesFestivas,
+        extra: row.novedades
+          .filter((n) => n.tipo === 'HORAS_EXTRA')
+          .reduce((s, n) => s + n.cantidad, 0),
+        novedades: row.novedades
+          .filter((n) => n.tipo !== 'HORAS_EXTRA')
+          .map((n) => `${n.tipo} (${n.inicio} a ${n.fin})`)
+          .join('; '),
+      });
+    }
+    sheet.getRow(1).font = {
+      bold: true,
+      color: { argb: COLORES.headerFont },
+    };
+    sheet.getRow(1).fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: COLORES.headerBg },
+    };
+    sheet.views = [{ state: 'frozen', ySplit: 1 }];
+    const detail = workbook.addWorksheet('Detalle mallas');
+    detail.columns = [
+      { header: 'ID turno', key: 'id', width: 38 },
+      { header: 'Documento', key: 'documento', width: 18 },
+      { header: 'Fecha', key: 'fecha', width: 15 },
+      { header: 'Inicio', key: 'inicio', width: 12 },
+      { header: 'Fin', key: 'fin', width: 12 },
+      { header: 'Horas programadas', key: 'programadas', width: 20 },
+      { header: 'Horas confirmadas', key: 'horas', width: 20 },
+      { header: 'Asistencia confirmada', key: 'confirmado', width: 22 },
+      { header: 'Estado malla', key: 'estado', width: 18 },
+      { header: 'Domingo', key: 'domingo', width: 12 },
+      { header: 'Festivo', key: 'festivo', width: 12 },
+      { header: 'Liquidado', key: 'liquidado', width: 14 },
+      { header: 'Periodo liquidado', key: 'periodo', width: 28 },
+      { header: 'Conflicto con ausencia', key: 'conflicto', width: 25 },
+    ];
+    for (const row of mallas)
+      for (const turno of row.turnos) {
+        detail.addRow({
+          id: turno.entryId,
+          documento: row.user.documentNumber,
+          fecha: turno.date,
+          inicio: turno.inicio,
+          fin: turno.fin,
+          programadas: turno.horasProgramadas,
+          horas: turno.confirmado ? turno.horas : null,
+          confirmado: turno.confirmado ? 'Sí' : 'No',
+          estado: turno.estadoMalla,
+          domingo: turno.isSunday ? 'Sí' : 'No',
+          festivo: turno.isHoliday ? 'Sí' : 'No',
+          liquidado: turno.liquidado ? 'Sí' : 'No',
+          periodo: turno.periodoLiquidado,
+          conflicto: turno.conflictos.length ? 'Revisar' : '',
+        });
+      }
+    detail.getRow(1).font = { bold: true };
+    detail.views = [{ state: 'frozen', ySplit: 1 }];
     return workbook;
   }
 
