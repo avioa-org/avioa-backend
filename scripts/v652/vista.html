@@ -1,0 +1,66 @@
+<!doctype html><html lang="es"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>aVioa · Comparativo de ofertas</title>
+<style>
+*{box-sizing:border-box}body{font:15px/1.45 system-ui;background:#f4f8fa;color:#12334b;margin:auto;max-width:1400px;padding:3vw}h1{margin:6px 0;font-size:clamp(25px,4vw,38px)}header{color:#09678c;font-weight:700}nav,.actions{display:flex;gap:10px;flex-wrap:wrap}nav{padding:16px;background:white;border:1px solid #dee8ee;border-radius:14px;margin:22px 0}label{display:grid;font-size:12px;font-weight:600;gap:4px;flex:1}select,input,button{background:white;border:1px solid #bbcfd8;border-radius:7px;color:#145577;padding:9px;font:inherit}button{cursor:pointer}button:hover{background:#e9f7ff}section{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(340px,100%),1fr));gap:15px}article{background:white;border-radius:14px;border:1px solid #dbe6eb;padding:18px;overflow-wrap:anywhere}article.hot{border:2px solid #d69d28}h2{margin:26px 0 12px;font-size:20px}h3{margin:8px 0;font-size:18px}strong{display:block;font-size:26px}small,summary{color:#46657a}summary{cursor:pointer}b{color:#08765e}em{display:block;color:#914500;font-style:normal;font-size:13px;margin:10px 0}details{margin:12px 0}.actions{font-size:13px}#stat{font-weight:600}
+</style>
+<header>aVioa &nbsp; / &nbsp; Catálogo de ofertas &nbsp; / &nbsp; Ensayo V6.5.2</header>
+<h1>Ofertas extraordinarias</h1>
+<p>Histórico privado · Precios en COP por persona · Disponibilidad sin confirmar. Los botones solo simulan solicitudes locales y se reinician al recargar.</p>
+<nav id="filters"></nav><div id="stat"></div><main></main>
+<script>
+/*QUEUE*/
+const data=/*DATA*/;
+const q=new Queue(),controls={},main=document.querySelector('main');
+function add(root,tag,value=''){
+ const el=document.createElement(tag);el.textContent=value;root.append(el);return el;
+}
+function filter(k,label,options){
+ const wrap=add(document.querySelector('nav'),'label',label);
+ const a=controls[k]=add(wrap,options?'select':'input');
+ if(options)for(const v of options)add(a,'option',v);
+ else{a.type='number';a.min=0;a.placeholder='Sin límite'}
+ a.oninput=draw;
+}
+filter('day','Captura',Object.keys(data).reverse());
+const rows=Object.values(data).flat();
+for(const [k,label] of Object.entries({origin:'Origen',destination:'Destino',board:'Régimen',nights:'Noches',category:'Categoría'}))
+ filter(k,label,['Todos',...new Set(rows.map(x=>String(x[k])).sort())]);
+filter('price','Máximo por persona');
+const money=n=>'$'+n.toLocaleString('es-CO');
+function draw(){
+ main.replaceChildren();
+ const visible=data[controls.day.value].filter(x=>Object.entries(controls).every(([k,a])=>k==='price'?(!a.value||x.price<=Number(a.value)):a.value==='Todos'||String(x[k])===a.value));
+ const key=x=>x.day+'|'+x.key;
+ const shown=visible.filter(x=>q.pending.get(key(x))!=='report');
+ document.querySelector('#stat').textContent=shown.length+' candidatas históricas · '+q.pending.size+' solicitudes simuladas · 0 consultas reales';
+ const sections=['Extraordinarias','Novedades del corte','Oportunidades especiales','Mejores precios por destino'];
+ const index=x=>x.criterion?0:x.event!=='Continúa'?1:x.category==='Oportunidad especial'?2:3;
+ const ai=x=>Number(x.board==='TODO INCLUIDO');
+ sections.forEach((label,i)=>{
+ const items=shown.filter(x=>index(x)===i).sort((a,b)=>(i===0?b.floorDiscount-a.floorDiscount:i===3?a.destination.localeCompare(b.destination):b.discount-a.discount)||ai(b)-ai(a)||a.price-b.price);
+ if(!items.length)return;
+ add(main,'h2',label+' · '+items.length);
+ const grid=add(main,'section');
+ for(const x of items){
+ const card=add(grid,'article');if(!i)card.className='hot';
+ add(card,'small',x.origin+' → '+x.destination+' · '+x.nights+' noches · '+x.event);
+ add(card,'h3',x.hotel);
+ add(card,ai(x)?'b':'span',x.board+' · '+x.category);
+ add(card,'strong',money(x.price));
+ add(card,'div','Mediana '+money(x.median)+' · '+x.days+' días comparables');
+ add(card,'div','Mínimo previo '+money(x.minimum)+' · '+Math.abs(x.floorDiscount)+'% '+(x.floorDiscount>=0?'por debajo':'por encima'));
+ if(x.pair>0)add(card,'b','Ahorro estimado por pareja '+money(x.pair)+' frente a la mediana');
+ add(card,'div',x.transfers==='Incluidos'?'Incluye traslados':'No incluye traslados');
+ add(card,'em',[x.status,x.warnings].filter(Boolean).join(' · '));
+ const det=add(card,'details');add(det,'summary','Fechas y habitaciones');add(det,'div',x.detail);
+ const actions=add(card,'div');actions.className='actions';
+ for(const [reason,title] of [['manual',q.pending.has(key(x))?'En cola simulada':'Verificar ahora'],['report','Reportar inconsistencia']]){
+ const btn=add(actions,'button',title);btn.onclick=()=>{q.request(key(x),reason);draw()};
+ }
+ }
+ });
+}
+draw();
+</script></html>
