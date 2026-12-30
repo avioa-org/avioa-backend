@@ -110,6 +110,7 @@ export function detect(
   day: string,
   rows: Row[],
   price: (r: Row) => number,
+  threshold = DROP,
 ) {
   const first = since(day);
   const winners = new Map<string, { r: Row; p: number; floor: Floor }>();
@@ -128,7 +129,7 @@ export function detect(
     if (
       !Number.isSafeInteger(p) ||
       p <= 0 ||
-      p * 100 > floor.price * (100 - DROP)
+      p * 100 > floor.price * (100 - threshold)
     )
       continue;
     const prev = winners.get(key);
@@ -138,6 +139,8 @@ export function detect(
   return [...winners.values()]
     .map(({ r, p, floor }) => ({
       id: r.id,
+      code: norm(r.hotel_code),
+      comparable: group(r),
       key: [
         day,
         r.hotel_code,
@@ -169,4 +172,98 @@ export function detect(
       flightUrl: typeof r.link_vuelo === 'string' ? r.link_vuelo : '',
     }))
     .sort((a, b) => b.drop - a.drop || b.savings - a.savings || a.id - b.id);
+}
+
+type Signal = ReturnType<typeof detect>[number];
+export function meets(x: Signal, threshold: number) {
+  return x.savings * 100 >= threshold * x.previous;
+}
+export function inclusive(s: string) {
+  return /^(TODO INCLUIDO|ALL INCLUSIVE|AI)(\b|$)/.test(
+    norm(s).replace(/-/g, ' '),
+  );
+}
+function qualify(x: Signal) {
+  const confidence =
+    x.samples >= 20 ? 'Alta' : x.samples >= 7 ? 'Media' : 'Baja';
+  const level = meets(x, 25)
+    ? 'Excepcional'
+    : meets(x, 15)
+      ? 'Extraordinaria'
+      : 'Oportunidad';
+  const warnings: string[] = [];
+  if (confidence === 'Baja') warnings.push('Menos de 7 días comparables');
+  if (
+    /\b(ALL[ -]INCLUSIVE|TODO INCLUIDO)\b/i.test(x.hotel) &&
+    !inclusive(x.board)
+  )
+    warnings.push(
+      'El nombre sugiere todo incluido. Confirmar el régimen registrado',
+    );
+  return { ...x, confidence, level, warnings };
+}
+export function cards(signals: Signal[]) {
+  const groups = new Map<string, ReturnType<typeof qualify>[]>();
+  for (const x of signals) {
+    const k = JSON.stringify([
+      norm(x.origin),
+      norm(x.airport),
+      x.code,
+      x.departure,
+      x.returnDate,
+      x.nights,
+      norm(x.board),
+    ]);
+    const list = groups.get(k) ?? [];
+    list.push(qualify(x));
+    groups.set(k, list);
+  }
+  return [...groups.values()]
+    .map((list) => {
+      list.sort(
+        (a, b) =>
+          Number(!!a.warnings.length) - Number(!!b.warnings.length) ||
+          b.savings / b.previous - a.savings / a.previous ||
+          a.price - b.price ||
+          a.key.localeCompare(b.key),
+      );
+      const [main, ...alternatives] = list;
+      return {
+        ...main,
+        alternatives,
+        key:
+          main.key.slice(0, 11) + JSON.stringify(list.map((r) => r.key).sort()),
+      };
+    })
+    .sort(
+      (a, b) =>
+        Number(!!a.warnings.length) - Number(!!b.warnings.length) ||
+        b.drop - a.drop ||
+        b.savings - a.savings,
+    );
+}
+export function rolling(days: Map<string, History>, day: string) {
+  const start = since(day),
+    history: History = new Map();
+  for (const [d, groups] of days) {
+    if (d < start) {
+      days.delete(d);
+      continue;
+    }
+    if (d >= day) continue;
+    for (const [k, v] of groups) {
+      const old = history.get(k);
+      if (!old) history.set(k, { ...v });
+      else {
+        old.count++;
+        if (old.last < d) old.last = d;
+        if (old.price > v.price) {
+          old.price = v.price;
+          old.capture = d;
+          old.departure = v.departure;
+        }
+      }
+    }
+  }
+  return history;
 }

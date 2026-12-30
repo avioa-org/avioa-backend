@@ -1,4 +1,4 @@
-import { addDay, detect, since, type History } from './extraordinary';
+import { cards, addDay, detect, since, type History } from './extraordinary';
 import { selectRows, todayAt } from './hunter-selection';
 import {
   hunterServiceRate,
@@ -8,7 +8,7 @@ import {
 import type { PrismaService } from 'src/infrastructure/prisma/prisma.service';
 import type { OffersDataProvider } from '../config/offers-data.provider';
 
-type Item = ReturnType<typeof detect>[number];
+type Item = ReturnType<typeof cards>[number];
 export type Feed = {
   day: string;
   latest: string | null;
@@ -96,11 +96,14 @@ export class ExtraordinaryFeed {
         where: { captureDate: day },
         select: { payload: true },
       });
-      result.items = detect(
-        this.history,
-        day,
-        selectRows(JSON.parse(current.payload), { now }).current,
-        price,
+      result.items = cards(
+        detect(
+          this.history,
+          day,
+          selectRows(JSON.parse(current.payload), { now }).current,
+          price,
+          10,
+        ),
       );
     }
     this.cache = result;
