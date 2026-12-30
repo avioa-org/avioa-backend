@@ -1,3 +1,4 @@
+import { ExtraordinaryFeed } from './extraordinary-feed';
 import { hunterOccupancyMessageIssue } from './hunter-occupancy';
 import {
   BadRequestException,
@@ -86,6 +87,12 @@ export class HunterCatalogService {
     private readonly sync: HunterSyncService,
     private readonly offers: OffersManagerNativeService,
   ) {}
+  private feed?: ExtraordinaryFeed;
+  async extraordinary(user: ICurrentUser) {
+    this.offers.policy.assertRead(user);
+    this.feed ??= new ExtraordinaryFeed(this.prisma, this.data);
+    return this.feed.get();
+  }
   async snapshot(user: ICurrentUser, filters: CatalogFilters = {}) {
     this.offers.policy.assertRead(user);
     const now = Date.now();

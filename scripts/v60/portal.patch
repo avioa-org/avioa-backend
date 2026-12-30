@@ -1,0 +1,440 @@
+diff --git a/components/offers-manager/ExtraordinaryOffers.tsx b/components/offers-manager/ExtraordinaryOffers.tsx
+new file mode 100644
+index 0000000..a20b84c
+--- /dev/null
++++ b/components/offers-manager/ExtraordinaryOffers.tsx
+@@ -0,0 +1,250 @@
++"use client";
++import { useEffect, useState } from "react";
++import { api } from "@/lib/axios";
++import { safeCatalogLink } from "@/lib/offers-manager/catalog-view";
++import { useOffersWorkspace } from "./OffersWorkspaceProvider";
++
++type Deal = {
++  key: string;
++  hotel: string;
++  origin: string;
++  destination: string;
++  room: string;
++  board: string;
++  nights: number;
++  departure: string;
++  returnDate: string;
++  price: number;
++  previous: number;
++  savings: number;
++  drop: number;
++  samples: number;
++  referenceDay: string;
++  referenceDeparture: string;
++  hotelUrl: string;
++  flightUrl: string;
++};
++type Feed = {
++  day: string;
++  latest: string | null;
++  items: Deal[];
++  checkedAt: number;
++};
++const cop = (p: number) => "$" + p.toLocaleString("es-CO");
++const today = () =>
++  new Intl.DateTimeFormat("en-CA", {
++    timeZone: "America/Bogota",
++    year: "numeric",
++    month: "2-digit",
++    day: "2-digit",
++  }).format(new Date());
++function read(key: string): string[] {
++  try {
++    const a = JSON.parse(localStorage.getItem(key) || "[]");
++    return Array.isArray(a) ? a : [];
++  } catch {
++    return [];
++  }
++}
++export function useExtraordinary() {
++  const { session, phase } = useOffersWorkspace();
++  const user = phase === "ready" && session?.canRead ? session.userId : "";
++  const [state, setState] = useState<{
++    owner: string;
++    feed?: Feed;
++    error?: boolean;
++  }>();
++  const [seen, setSeen] = useState<string[]>([]);
++  const [tick, reload] = useState(0);
++  const [busy, setBusy] = useState(false);
++  const storage = "avioa:extra:v6:" + user;
++  useEffect(() => {
++    if (!user) return;
++    const controller = new AbortController();
++    let active = false;
++    const sync = () => setSeen(read(storage));
++    sync();
++    async function refresh() {
++      if (active || document.hidden) return;
++      active = true;
++      setBusy(true);
++      try {
++        const { data } = await api.get<Feed>(
++          "/offers-manager/native/catalog/extraordinary",
++          { signal: controller.signal, timeout: 45000 },
++        );
++        if (!Array.isArray(data?.items) || data.day !== today()) throw Error();
++        if (!controller.signal.aborted) setState({ owner: user, feed: data });
++      } catch {
++        if (!controller.signal.aborted) setState({ owner: user, error: true });
++      } finally {
++        active = false;
++        if (!controller.signal.aborted) setBusy(false);
++      }
++    }
++    void refresh();
++    const timer = setInterval(refresh, 180000);
++    document.addEventListener("visibilitychange", refresh);
++    window.addEventListener("storage", sync);
++    return () => {
++      controller.abort();
++      clearInterval(timer);
++      document.removeEventListener("visibilitychange", refresh);
++      window.removeEventListener("storage", sync);
++    };
++  }, [user, storage, tick]);
++  const view = user && state?.owner === user ? state : undefined;
++  const feed = view?.feed?.day === today() ? view.feed : undefined;
++  function mark(key: string) {
++    const keys = Array.from(new Set([...read(storage), ...seen, key])).filter(
++      (k) => k.startsWith(today() + "|"),
++    );
++    setSeen(keys);
++    try {
++      localStorage.setItem(storage, JSON.stringify(keys));
++    } catch {
++      /* Session only */
++    }
++  }
++  return {
++    feed,
++    seen,
++    mark,
++    busy,
++    count: feed?.items.filter((r) => !seen.includes(r.key)).length ?? 0,
++    error: view?.error,
++    refresh: () => reload((x) => x + 1),
++    user,
++    phase,
++  };
++}
++
++export function ExtraordinaryOffers({
++  alerts: a,
++}: {
++  alerts: ReturnType<typeof useExtraordinary>;
++}) {
++  const { feed } = a;
++  if (!a.user)
++    return (
++      <p>
++        {a.phase === "loading"
++          ? "Cargando permisos…"
++          : "No se pudo habilitar la lectura de ofertas."}
++      </p>
++    );
++  return (
++    <section className="space-y-4 rounded-xl border p-4">
++      <div className="flex flex-wrap items-center justify-between gap-2">
++        <h2 className="text-lg font-bold">
++          Ofertas extraordinarias · {a.count} sin ver
++        </h2>
++        <button
++          type="button"
++          className="text-sm font-semibold text-primary"
++          disabled={a.busy}
++          onClick={a.refresh}
++        >
++          {a.busy ? "Consultando…" : "Actualizar"}
++        </button>
++      </div>
++      <p className="text-sm text-muted-foreground">
++        Paquetes de hoy al menos 15 % por debajo del mínimo de los 60 días
++        anteriores. Comparamos la misma ruta, hotel, habitación, régimen y
++        noches en al menos 3 días de captura. Pueden cambiar las fechas, los
++        vuelos y las condiciones. Verifica disponibilidad y precio antes de
++        cotizar.
++      </p>
++      {a.error ? (
++        <p role="alert">
++          No se pudo consultar el histórico. Intenta actualizar.
++        </p>
++      ) : !feed ? (
++        <p>Consultando capturas…</p>
++      ) : feed.latest !== feed.day ? (
++        <p>
++          Aún no hay captura sincronizada de hoy. Última disponible ·{" "}
++          {feed.latest || "ninguna"}
++        </p>
++      ) : (
++        <>
++          <p className="text-xs text-muted-foreground">
++            Consulta del histórico ·{" "}
++            {new Date(feed.checkedAt).toLocaleString("es-CO", {
++              timeZone: "America/Bogota",
++            })}{" "}
++            Bogotá · Las vistas son personales en este navegador.
++          </p>
++          {!feed.items.length && (
++            <p>Sin coincidencias con suficiente historial por ahora.</p>
++          )}
++          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
++            {feed.items.map((r) => (
++              <article
++                key={r.key}
++                className="space-y-3 rounded-2xl border border-amber-500/60 p-5 shadow-sm"
++              >
++                <div className="flex justify-between gap-2 text-sm font-semibold">
++                  <span>
++                    {r.origin} → {r.destination}
++                  </span>
++                  <span className="rounded-full bg-amber-100 px-2 text-amber-950">
++                    {a.seen.includes(r.key) ? "Vista" : "Nueva"} · −
++                    {r.drop.toLocaleString("es-CO")}%
++                  </span>
++                </div>
++                <h3 className="text-lg font-bold">{r.hotel}</h3>
++                <p className="text-sm">
++                  {r.board} · {r.room}
++                  <br />
++                  {r.departure} al {r.returnDate} · {r.nights} noches
++                </p>
++                <p>
++                  <strong className="text-2xl">{cop(r.price)}</strong> COP{" "}
++                  <br />
++                  <span className="text-xs">
++                    Por persona · 2 adultos · Por verificar
++                  </span>
++                </p>
++                <p className="text-sm">
++                  <strong>Ahorro de {cop(r.savings)}</strong> frente al mínimo
++                  de {cop(r.previous)} en {r.samples} días de captura.
++                </p>
++                <p className="text-xs text-muted-foreground">
++                  Referencia del {r.referenceDay} para viajar el{" "}
++                  {r.referenceDeparture}.
++                </p>
++                <div className="flex flex-wrap gap-4 border-t pt-3 text-sm font-semibold text-primary">
++                  {[
++                    ["Ver hotel", r.hotelUrl],
++                    ["Ver vuelo", r.flightUrl],
++                  ].map(([label, url]) =>
++                    safeCatalogLink(url) ? (
++                      <a
++                        key={label}
++                        href={safeCatalogLink(url)}
++                        target="_blank"
++                        rel="noopener noreferrer"
++                      >
++                        {label} ↗
++                      </a>
++                    ) : null,
++                  )}
++                  {!a.seen.includes(r.key) && (
++                    <button
++                      type="button"
++                      className="ml-auto"
++                      onClick={() => a.mark(r.key)}
++                    >
++                      Marcar vista
++                    </button>
++                  )}
++                </div>
++              </article>
++            ))}
++          </div>
++        </>
++      )}
++    </section>
++  );
++}
+diff --git a/components/offers-manager/OffersPortalPage.tsx b/components/offers-manager/OffersPortalPage.tsx
+index 8acec85..fba8897 100644
+--- a/components/offers-manager/OffersPortalPage.tsx
++++ b/components/offers-manager/OffersPortalPage.tsx
+@@ -5,63 +5,138 @@ import { useEffect, useState } from "react";
+ import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
+ import { Card, CardContent } from "../ui/card";
+ import { HunterCatalog } from "./catalog/HunterCatalog";
+-import { BookOpen, Plane } from "lucide-react";
++import { BookOpen, Plane, Bell } from "lucide-react";
+ import { OffersWorkspaceProvider } from "./OffersWorkspaceProvider";
+ import { ProductOffersGallery } from "./gallery/ProductOffersGallery";
+ 
++import { useExtraordinary, ExtraordinaryOffers } from "./ExtraordinaryOffers";
++
+ export function OffersPortalPage() {
++  return (
++    <OffersWorkspaceProvider>
++      <OffersTabs />
++    </OffersWorkspaceProvider>
++  );
++}
++
++function OffersTabs() {
++  const alerts = useExtraordinary();
+   const router = useRouter();
+   const pathname = usePathname();
+   const searchParams = useSearchParams();
+-  const queryTab = searchParams.get("tab") === "catalogo" ? "catalogo" : "vitrina";
++  const queryTab =
++    searchParams.get("tab") === "extraordinarias"
++      ? "extraordinarias"
++      : searchParams.get("tab") === "catalogo"
++        ? "catalogo"
++        : "vitrina";
+   const [activeTab, setActiveTab] = useState(queryTab);
+   useEffect(() => setActiveTab(queryTab), [queryTab]);
+ 
+   const handleTabChange = (value: string) => {
+-    setActiveTab(value === "catalogo" ? "catalogo" : "vitrina");
++    setActiveTab(
++      value === "extraordinarias"
++        ? value
++        : value === "catalogo"
++          ? "catalogo"
++          : "vitrina",
++    );
+     router.replace(`${pathname}?tab=${value}`, { scroll: false });
+   };
+ 
+   return (
+-    <OffersWorkspaceProvider>
+-      <main className="mx-auto w-full max-w-[1600px] space-y-3 p-3 md:p-4 lg:p-5">
+-        <header className="flex items-center justify-between gap-3">
+-          <h1 className="text-xl font-bold tracking-tight md:text-2xl">Catálogo ofertas</h1>
+-          <div className="flex shrink-0 items-center gap-2 text-primary" aria-hidden="true">
+-            <Plane className="size-4" />
+-            <BookOpen className="size-4" />
+-          </div>
+-        </header>
++    <main className="mx-auto w-full max-w-[1600px] space-y-3 p-3 md:p-4 lg:p-5">
++      <header className="flex items-center justify-between gap-3">
++        <h1 className="text-xl font-bold tracking-tight md:text-2xl">
++          Catálogo ofertas
++        </h1>
++        <div
++          className="flex shrink-0 items-center gap-2 text-primary"
++          aria-hidden="true"
++        >
++          <Plane className="size-4" />
++          <BookOpen className="size-4" />
++        </div>
++      </header>
+ 
+-        <Tabs value={activeTab} onValueChange={handleTabChange} className="w-full">
+-          <TabsList aria-label="Secciones del catálogo" className="grid h-auto w-full grid-cols-2 rounded-lg border bg-muted/50 p-1 sm:w-fit">
+-            <TabsTrigger value="vitrina" className="min-h-9 min-w-0 gap-2 rounded-md px-3 py-2 data-[state=active]:bg-background data-[state=active]:shadow-sm">
+-              <Plane className="size-4 shrink-0" />
+-              <span className="min-w-0 whitespace-normal text-center text-xs font-semibold leading-tight sm:text-sm">Tarifario PRODUCTO</span>
+-            </TabsTrigger>
+-            <TabsTrigger value="catalogo" className="min-h-9 min-w-0 gap-2 rounded-md px-3 py-2 data-[state=active]:bg-background data-[state=active]:shadow-sm">
+-              <BookOpen className="size-4 shrink-0" />
+-              <span className="min-w-0 whitespace-normal text-center text-xs font-semibold leading-tight sm:text-sm">Cazador automatizado</span>
+-            </TabsTrigger>
+-          </TabsList>
++      <Tabs
++        value={activeTab}
++        onValueChange={handleTabChange}
++        className="w-full"
++      >
++        <TabsList
++          aria-label="Secciones del catálogo"
++          className="grid h-auto w-full grid-cols-2 md:grid-cols-3 rounded-lg border bg-muted/50 p-1 sm:w-fit"
++        >
++          <TabsTrigger
++            value="vitrina"
++            className="min-h-9 min-w-0 gap-2 rounded-md px-3 py-2 data-[state=active]:bg-background data-[state=active]:shadow-sm"
++          >
++            <Plane className="size-4 shrink-0" />
++            <span className="min-w-0 whitespace-normal text-center text-xs font-semibold leading-tight sm:text-sm">
++              Tarifario PRODUCTO
++            </span>
++          </TabsTrigger>
++          <TabsTrigger
++            value="catalogo"
++            className="min-h-9 min-w-0 gap-2 rounded-md px-3 py-2 data-[state=active]:bg-background data-[state=active]:shadow-sm"
++          >
++            <BookOpen className="size-4 shrink-0" />
++            <span className="min-w-0 whitespace-normal text-center text-xs font-semibold leading-tight sm:text-sm">
++              Cazador automatizado
++            </span>
++          </TabsTrigger>
++          <TabsTrigger
++            value="extraordinarias"
++            className="col-span-2 min-h-9 gap-2 rounded-md px-3 md:col-span-1"
++          >
++            <Bell className="size-4 shrink-0" />
++            <span className="text-xs font-semibold sm:text-sm">
++              Ofertas extraordinarias
++            </span>
++            <span aria-live="polite">
++              {alerts.count > 0 ? (
++                <span className="rounded-full bg-amber-400 px-2 py-0.5 text-xs font-bold text-black">
++                  {alerts.count}
++                  <span className="sr-only"> sin ver</span>
++                </span>
++              ) : alerts.error ? (
++                "!"
++              ) : null}
++            </span>
++          </TabsTrigger>
++        </TabsList>
++        <TabsContent value="extraordinarias" className="mt-3">
++          <ExtraordinaryOffers alerts={alerts} />
++        </TabsContent>
+ 
+-          {/* Keep both modules mounted so changing tabs preserves their work and filters. */}
+-          <TabsContent value="vitrina" forceMount className="mt-3 data-[state=inactive]:hidden">
+-            <Card className="overflow-hidden border-border/70 py-0 shadow-sm">
+-              <CardContent className="p-3 md:p-4">
+-                <ProductOffersGallery embedded />
+-              </CardContent>
+-            </Card>
+-          </TabsContent>
+-          <TabsContent value="catalogo" forceMount className="mt-3 data-[state=inactive]:hidden">
+-            <Card className="overflow-hidden border-border/70 py-0 shadow-sm">
+-              <CardContent className="p-3 md:p-4">
+-                <HunterCatalog active={activeTab === "catalogo"} onOpenOffer={() => handleTabChange("vitrina")} />
+-              </CardContent>
+-            </Card>
+-          </TabsContent>
+-        </Tabs>
+-      </main>
+-    </OffersWorkspaceProvider>
++        {/* Keep both modules mounted so changing tabs preserves their work and filters. */}
++        <TabsContent
++          value="vitrina"
++          forceMount
++          className="mt-3 data-[state=inactive]:hidden"
++        >
++          <Card className="overflow-hidden border-border/70 py-0 shadow-sm">
++            <CardContent className="p-3 md:p-4">
++              <ProductOffersGallery embedded />
++            </CardContent>
++          </Card>
++        </TabsContent>
++        <TabsContent
++          value="catalogo"
++          forceMount
++          className="mt-3 data-[state=inactive]:hidden"
++        >
++          <Card className="overflow-hidden border-border/70 py-0 shadow-sm">
++            <CardContent className="p-3 md:p-4">
++              <HunterCatalog
++                active={activeTab === "catalogo"}
++                onOpenOffer={() => handleTabChange("vitrina")}
++              />
++            </CardContent>
++          </Card>
++        </TabsContent>
++      </Tabs>
++    </main>
+   );
+ }

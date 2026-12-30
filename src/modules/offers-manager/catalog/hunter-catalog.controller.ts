@@ -31,6 +31,11 @@ export class HunterCatalogController {
     private readonly sync: HunterSyncService,
     private readonly offers: OffersManagerNativeService,
   ) {}
+  @Get('native/catalog/extraordinary')
+  @Header('Cache-Control', 'no-store')
+  extraordinary(@CurrentUser() user: ICurrentUser) {
+    return this.catalog.extraordinary(user);
+  }
   @Get('native/catalog')
   @Header('Cache-Control', 'no-store')
   snapshot(
