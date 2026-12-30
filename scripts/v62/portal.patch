@@ -1,0 +1,481 @@
+diff --git a/components/layout/Sidebar.tsx b/components/layout/Sidebar.tsx
+index 0b2de463cdf0f5ecd10989f908d652ec3fe5a2b5..fd0fcde34587b3af74677ee2a9477d1cdc22fdb9 100644
+--- a/components/layout/Sidebar.tsx
++++ b/components/layout/Sidebar.tsx
+@@ -1,5 +1,6 @@
+ "use client";
+ 
++import { OfferBadge, useOfferBadge } from "../offers-manager/OfferBadge";
+ import Link from "next/link";
+ import Image from "next/image";
+ import { usePathname } from "next/navigation";
+@@ -72,6 +73,7 @@ function isGroupActive(group: NavGroup, pathname: string): boolean {
+ export function Sidebar() {
+   const pathname = usePathname();
+   const { user, logout } = useAuth();
++  const badge = useOfferBadge(user);
+   const { isMobile, setOpenMobile, setOpen } = useSidebar();
+ 
+   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+@@ -211,7 +213,7 @@ export function Sidebar() {
+                         <CollapsibleTrigger asChild>
+                           <SidebarMenuButton isActive={active && !isOpen}>
+                             <Icon />
+-                            <span>{group.label}</span>
++                            <span>{group.label}</span>{visibleItems.some(v=>v.href==="/portal-offers")&&!isOpen&&<OfferBadge {...badge}/>}
+                             <ChevronRight className="ml-auto transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90" />
+                           </SidebarMenuButton>
+                         </CollapsibleTrigger>
+@@ -238,7 +240,7 @@ export function Sidebar() {
+                                         isMobile && setOpenMobile(false)
+                                       }
+                                     >
+-                                      <span>{item.label}</span>
++                                      <span>{item.label}</span>{item.href==="/portal-offers"&&<OfferBadge {...badge}/>}
+                                     </Link>
+                                   )}
+                                 </SidebarMenuSubButton>
+diff --git a/components/offers-manager/ExtraordinaryOffers.tsx b/components/offers-manager/ExtraordinaryOffers.tsx
+index 3d907d9c01d1a91ea0d6bfd7ed116edb4e7acca3..079d974145d1354ee9950547a52218e08f04baea 100644
+--- a/components/offers-manager/ExtraordinaryOffers.tsx
++++ b/components/offers-manager/ExtraordinaryOffers.tsx
+@@ -5,6 +5,18 @@ import { safeCatalogLink } from "@/lib/offers-manager/catalog-view";
+ import { useOffersWorkspace } from "./OffersWorkspaceProvider";
+ 
+ type Deal = {
++  transfer?: "with" | "without";
++  state?: string;
++  actor?: string;
++  version?: number;
++  alertId?: string;
++  detectedDay?: string;
++  events?: { at: string; actor: string; state: string }[];
++  checks?: {
++    hours: number;
++    due: string;
++    result?: { status: string; room?: string; price?: number; at?: string };
++  }[];
+   confidence?: string;
+   level?: string;
+   warnings?: string[];
+@@ -29,6 +41,8 @@ type Deal = {
+   flightUrl: string;
+ };
+ type Feed = {
++  managed?: boolean;
++  canUpdate?: boolean;
+   day: string;
+   latest: string | null;
+   items: Deal[];
+@@ -55,11 +69,13 @@ export function useExtraordinary() {
+   const user = phase === "ready" && session?.canRead ? session.userId : "";
+   const [state, setState] = useState<{
+     owner: string;
++    archive: boolean;
+     feed?: Feed;
+     error?: boolean;
+   }>();
+   const [seen, setSeen] = useState<string[]>([]);
+   const [tick, reload] = useState(0);
++  const [history, setHistory] = useState(false);
+   const [busy, setBusy] = useState(false);
+   const storage = "avioa:extra:v6:" + user;
+   useEffect(() => {
+@@ -75,12 +91,18 @@ export function useExtraordinary() {
+       try {
+         const { data } = await api.get<Feed>(
+           "/offers-manager/native/catalog/extraordinary",
+-          { signal: controller.signal, timeout: 45000 },
++          {
++            params: history ? { history: 1 } : {},
++            signal: controller.signal,
++            timeout: 45000,
++          },
+         );
+         if (!Array.isArray(data?.items) || data.day !== today()) throw Error();
+-        if (!controller.signal.aborted) setState({ owner: user, feed: data });
++        if (!controller.signal.aborted)
++          setState({ owner: user, archive: history, feed: data });
+       } catch {
+-        if (!controller.signal.aborted) setState({ owner: user, error: true });
++        if (!controller.signal.aborted)
++          setState({ owner: user, archive: history, error: true });
+       } finally {
+         active = false;
+         if (!controller.signal.aborted) setBusy(false);
+@@ -96,8 +118,11 @@ export function useExtraordinary() {
+       document.removeEventListener("visibilitychange", refresh);
+       window.removeEventListener("storage", sync);
+     };
+-  }, [user, storage, tick]);
+-  const view = user && state?.owner === user ? state : undefined;
++  }, [user, storage, tick, history]);
++  const view =
++    user && state?.owner === user && state.archive === history
++      ? state
++      : undefined;
+   const feed = view?.feed?.day === today() ? view.feed : undefined;
+   function mark(key: string) {
+     const keys = Array.from(new Set([...read(storage), ...seen, key])).filter(
+@@ -106,16 +131,28 @@ export function useExtraordinary() {
+     setSeen(keys);
+     try {
+       localStorage.setItem(storage, JSON.stringify(keys));
++      window.dispatchEvent(new Event("avioa:extra"));
+     } catch {
+       /* Session only */
+     }
+   }
+   return {
+     feed,
++    history,
++    toggle: () => {
++      setState(undefined);
++      setHistory((x) => !x);
++    },
+     seen,
+     mark,
+     busy,
+-    count: feed?.items.filter((r) => !seen.includes(r.key)).length ?? 0,
++    count: history
++      ? 0
++      : (feed?.items.filter(
++          (r) =>
++            !seen.includes(r.key) &&
++            !["Descartada", "Oferta comercial creada"].includes(r.state || ""),
++        ).length ?? 0),
+     error: view?.error,
+     refresh: () => reload((x) => x + 1),
+     user,
+@@ -129,6 +166,26 @@ export function ExtraordinaryOffers({
+   alerts: ReturnType<typeof useExtraordinary>;
+ }) {
+   const { feed } = a;
++  const [saving, setSaving] = useState(false);
++  const [notice, setNotice] = useState("");
++  async function change(r: Deal, state: string) {
++    if (saving || state === r.state) return;
++    setSaving(true);
++    try {
++      await api.post("/offers-manager/native/catalog/extraordinary/status", {
++        alertId: r.alertId,
++        version: r.version,
++        state,
++      });
++      setNotice("Estado actualizado.");
++      window.dispatchEvent(new Event("avioa:extra"));
++    } catch {
++      setNotice("No se guardó. Revisa el estado actualizado y tus permisos.");
++    } finally {
++      setSaving(false);
++      a.refresh();
++    }
++  }
+   const [filter, setFilter] = useState("Todas");
+   const [ai, setAi] = useState(false);
+   const groups = (feed?.items ?? []).filter(
+@@ -138,6 +195,7 @@ export function ExtraordinaryOffers({
+   );
+   const matches = (r: Deal, label: string) =>
+     label === "Todas" ||
++    (label === "Sin traslados" && r.transfer === "without") ||
+     (label === "Por validar"
+       ? [r, ...(r.alternatives ?? [])].some((x) => x.warnings?.length)
+       : [r, ...(r.alternatives ?? [])].some((x) => x.level === label));
+@@ -154,8 +212,22 @@ export function ExtraordinaryOffers({
+     <section className="space-y-4 rounded-xl border p-4">
+       <div className="flex flex-wrap items-center justify-between gap-2">
+         <h2 className="text-lg font-bold">
+-          Ofertas extraordinarias · {a.count} sin ver
++          Ofertas extraordinarias ·{" "}
++          {a.history ? "Histórico de 30 días" : a.count + " sin ver"}
+         </h2>
++        {(feed?.managed || a.history) && (
++          <button
++            type="button"
++            className="text-sm font-semibold text-primary"
++            onClick={() => {
++              setFilter("Todas");
++              setAi(false);
++              a.toggle();
++            }}
++          >
++            {a.history ? "Volver a hoy" : "Histórico"}
++          </button>
++        )}
+         <button
+           type="button"
+           className="text-sm font-semibold text-primary"
+@@ -174,13 +246,14 @@ export function ExtraordinaryOffers({
+         %. La confianza refleja los días comparables (baja 3–6, media 7–19, alta
+         20 o más).
+       </p>
++      <p role="status">{notice}</p>
+       {a.error ? (
+         <p role="alert">
+           No se pudo consultar el histórico. Intenta actualizar.
+         </p>
+       ) : !feed ? (
+         <p>Consultando capturas…</p>
+-      ) : feed.latest !== feed.day ? (
++      ) : !a.history && feed.latest !== feed.day ? (
+         <p>
+           Aún no hay captura sincronizada de hoy. Última disponible ·{" "}
+           {feed.latest || "ninguna"}
+@@ -201,6 +274,7 @@ export function ExtraordinaryOffers({
+               "Extraordinaria",
+               "Oportunidad",
+               "Por validar",
++              "Sin traslados",
+             ].map((label) => (
+               <button
+                 key={label}
+@@ -242,8 +316,12 @@ export function ExtraordinaryOffers({
+                     {r.origin} → {r.destination}
+                   </span>
+                   <span className="rounded-full bg-amber-100 px-2 text-amber-950">
+-                    {a.seen.includes(r.key) ? "Vista" : "Nueva"} · −
+-                    {r.drop.toLocaleString("es-CO")}%
++                    {a.history
++                      ? r.detectedDay
++                      : a.seen.includes(r.key)
++                        ? "Vista"
++                        : "Nueva"}{" "}
++                    · −{r.drop.toLocaleString("es-CO")}%
+                   </span>
+                 </div>
+                 <p className="text-sm font-semibold">
+@@ -274,9 +352,108 @@ export function ExtraordinaryOffers({
+                   <strong className="text-2xl">{cop(r.price)}</strong> COP{" "}
+                   <br />
+                   <span className="text-xs">
+-                    Por persona · 2 adultos · Por verificar
++                    Por persona · 2 adultos ·{" "}
++                    {r.state === "Tarifa verificada"
++                      ? "Tarifa verificada"
++                      : "Precio de captura"}
+                   </span>
+                 </p>
++                {r.transfer && (
++                  <p className="text-sm font-semibold">
++                    {r.transfer === "with"
++                      ? "Incluye traslados."
++                      : "No incluye traslados."}
++                  </p>
++                )}
++                {r.transfer &&
++                  !a.history &&
++                  !["Descartada", "Precio actualizado"].includes(
++                    r.state || "",
++                  ) && (
++                    <details className="rounded-md border p-2 text-sm">
++                      <summary className="cursor-pointer font-semibold">
++                        Texto comercial
++                      </summary>
++                      <p className="mt-2">
++                        {r.destination} desde {r.origin} · {r.departure} al{" "}
++                        {r.returnDate} · {r.nights} noches
++                      </p>
++                      <p>
++                        Vuelos y alojamiento en {r.hotel}, {r.room} · {r.board}.
++                      </p>
++                      <p>
++                        Precio final por persona en ocupación doble ·{" "}
++                        {cop(r.price)} COP.{" "}
++                        {r.transfer === "with"
++                          ? "Incluye traslados."
++                          : "No incluye traslados."}{" "}
++                        Sujeto a disponibilidad y confirmación de tarifa.
++                      </p>
++                    </details>
++                  )}
++                {r.state && (
++                  <div className="space-y-2 border-y py-2 text-sm">
++                    <div className="flex flex-wrap items-center justify-between gap-2">
++                      <strong>{r.state}</strong>
++                      {feed.canUpdate && (
++                        <select
++                          aria-label={"Estado comercial de " + r.hotel}
++                          className="rounded border bg-background p-1"
++                          disabled={saving}
++                          value={r.state}
++                          onChange={(e) => change(r, e.target.value)}
++                        >
++                          {[
++                            "Nueva",
++                            "En revisión",
++                            "Tarifa verificada",
++                            "Oferta comercial creada",
++                            "Descartada",
++                            "Precio actualizado",
++                          ].map((name) => (
++                            <option key={name}>{name}</option>
++                          ))}
++                        </select>
++                      )}
++                    </div>
++                    {r.actor && <p>Último cambio · {r.actor}</p>}
++                    {!!r.events?.length && (
++                      <details>
++                        <summary>Actividad comercial</summary>
++                        {r.events.map((e, i) => (
++                          <p key={i}>
++                            {new Date(e.at).toLocaleString("es-CO", {
++                              timeZone: "America/Bogota",
++                            })}{" "}
++                            · {e.actor} · {e.state}
++                          </p>
++                        ))}
++                      </details>
++                    )}
++                    {!!r.checks?.length && (
++                      <details>
++                        <summary>
++                          Revalidaciones ·{" "}
++                          {r.checks.filter((t) => t.result).length}/
++                          {r.checks.length}
++                        </summary>
++                        {r.checks.map((t) => (
++                          <p key={t.hours}>
++                            +{t.hours} h · {t.result?.status ?? "Sin resultado"}{" "}
++                            {t.result?.room}{" "}
++                            {t.result?.price
++                              ? cop(t.result.price) + " COP"
++                              : ""}{" "}
++                            {t.result?.at &&
++                              new Date(t.result.at).toLocaleString("es-CO", {
++                                timeZone: "America/Bogota",
++                              })}
++                          </p>
++                        ))}
++                      </details>
++                    )}
++                  </div>
++                )}
+                 <p className="text-sm">
+                   <strong>Ahorro de {cop(r.savings)}</strong> frente al mínimo
+                   de {cop(r.previous)} en {r.samples} días de captura.
+@@ -345,7 +522,7 @@ export function ExtraordinaryOffers({
+                       </a>
+                     ) : null,
+                   )}
+-                  {!a.seen.includes(r.key) && (
++                  {!a.history && !a.seen.includes(r.key) && (
+                     <button
+                       type="button"
+                       className="ml-auto"
+diff --git a/components/offers-manager/OfferBadge.tsx b/components/offers-manager/OfferBadge.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..2849947600db18d8daa05a5862b7264d3825075c
+--- /dev/null
++++ b/components/offers-manager/OfferBadge.tsx
+@@ -0,0 +1,96 @@
++"use client";
++import { useEffect, useState } from "react";
++import { api } from "@/lib/axios";
++import { hasModuleAccess, type UserWithModules } from "@/lib/permissions";
++type Data = {
++  id: string;
++  day: string;
++  items: { key: string; attention: boolean }[];
++};
++const today = () =>
++  new Intl.DateTimeFormat("en-CA", {
++    timeZone: "America/Bogota",
++    year: "numeric",
++    month: "2-digit",
++    day: "2-digit",
++  }).format(new Date());
++export function useOfferBadge(user: UserWithModules | null | undefined) {
++  const id =
++    user &&
++    hasModuleAccess(user, "OFFERS") &&
++    hasModuleAccess(user, "OFFERS_INTERNAL")
++      ? user.id || user.userId
++      : undefined;
++  const [data, set] = useState<Data>();
++  useEffect(() => {
++    if (!id) return;
++    const owner = id,
++      controller = new AbortController();
++    let working = false;
++    async function update() {
++      if (document.hidden || working) return;
++      working = true;
++      try {
++        const { data } = await api.get<Omit<Data, "id">>(
++          "/offers-manager/native/catalog/extraordinary",
++          { params: { badge: 1 }, timeout: 45000, signal: controller.signal },
++        );
++        let seen: unknown = [];
++        try {
++          seen = JSON.parse(
++            localStorage.getItem("avioa:extra:v6:" + owner) || "[]",
++          );
++        } catch {}
++        const keys = new Set(Array.isArray(seen) ? seen : []);
++        if (!controller.signal.aborted)
++          set({
++            id: owner,
++            day: data.day,
++            items: data.items.filter(
++              (r) => typeof r.attention === "boolean" && !keys.has(r.key),
++            ),
++          });
++      } catch {
++        if (!controller.signal.aborted) set(undefined);
++      } finally {
++        working = false;
++      }
++    }
++    void update();
++    const interval = setInterval(update, 180000);
++    document.addEventListener("visibilitychange", update);
++    window.addEventListener("avioa:extra", update);
++    window.addEventListener("storage", update);
++    return () => {
++      controller.abort();
++      clearInterval(interval);
++      document.removeEventListener("visibilitychange", update);
++      window.removeEventListener("avioa:extra", update);
++      window.removeEventListener("storage", update);
++    };
++  }, [id]);
++  const rows = data && data.id === id && data.day === today() ? data.items : [];
++  return { count: rows.length, warning: rows.some((r) => r.attention) };
++}
++export function OfferBadge({
++  count,
++  warning,
++}: {
++  count: number;
++  warning: boolean;
++}) {
++  return count ? (
++    <span
++      role="status"
++      title={
++        "Ofertas desde 15 % sin ver" +
++        (warning ? " · Hay tarifas por validar" : "")
++      }
++      className="ml-auto shrink-0 rounded-full bg-rose-700 px-2 text-xs font-bold text-white"
++    >
++      {count}
++      {warning ? " !" : ""}
++      <span className="sr-only"> ofertas destacadas sin ver</span>
++    </span>
++  ) : null;
++}
+diff --git a/components/offers-manager/catalog/CatalogRateCard.tsx b/components/offers-manager/catalog/CatalogRateCard.tsx
+index 7eead34279c89f758197cae44215261f5ca216d4..9fbc25ac88297e08830ad4a065640e983e1e4b07 100644
+--- a/components/offers-manager/catalog/CatalogRateCard.tsx
++++ b/components/offers-manager/catalog/CatalogRateCard.tsx
+@@ -2,6 +2,6 @@
+ import {Button}from '@/components/ui/button';import {money,datePretty}from '@/lib/offers-manager/format';
+ import {occupancy,safeCatalogLink}from '@/lib/offers-manager/catalog-view';import type{CatalogRate}from '@/lib/offers-manager/catalog-types';
+ export function CatalogLinks({rate}:{rate:CatalogRate}){return<div className="flex flex-wrap gap-3">{[['Referencia de vuelo',rate.link_vuelo||rate.enlaces_referencia?.vuelo],['Consultar hotel',rate.deeplink_hotel||rate.enlaces_referencia?.hotel]].map(([label,url])=>safeCatalogLink(url)?<a className="text-primary underline" href={safeCatalogLink(url)} key={label} target="_blank" rel="noopener noreferrer">{label} ↗</a>:null)}</div>;}
+-export function CatalogBreakdown({rate:p}:{rate:CatalogRate}){const s=p.serviceBreakdown;if(!s)return<p role="alert">La fuente no suministra desglose de servicios. Recotizar.</p>;const v=(n:unknown)=>money(n,'COP');return<div className="space-y-1 text-sm"><p>Vuelo original: {v(s.flightBase)} · TA ({s.flightTAPercent}%): {v(s.flightTA)} · Vuelo con TA: {v(s.flightTotal)}</p><p>Hotel: TA del 18% ya incluida en el valor de origen.</p><p>Vuelo + hotel con TA: {v(p.precio_base_vuelo_hotel)}</p><p>{s.transferStatus==='INCLUIDO'?`Traslado original: ${v(s.transferBase)} · TA (${s.serviceTAPercent}%): ${v(s.transferTA)} · Traslado con TA: ${v(s.transferAmount)}`:s.transferStatus==='NO_APLICA'?'Traslados: no aplica para nacionales':'Traslado pendiente de cotizar; no incluido en el total parcial'}</p><p>Asistencia médica: {s.days} días · Base diaria {v(s.medicalDailyBase)} · Base {v(s.medicalBase)} · TA ({s.serviceTAPercent}%): {v(s.medicalTA)} · Total {v(s.medicalTotal)}</p><p>{s.transferStatus==='PENDIENTE'?'Total parcial':'Total del plan'}: {money(p.precio_paquete_persona,p.moneda)} por persona</p></div>;}
++export function CatalogBreakdown({rate:p}:{rate:CatalogRate}){const s=p.serviceBreakdown;if(!s)return<p role="alert">La fuente no suministra desglose de servicios. Recotizar.</p>;const v=(n:unknown)=>money(n,'COP');return<div className="space-y-1 text-sm"><p>Vuelo original: {v(s.flightBase)} · TA ({s.flightTAPercent}%): {v(s.flightTA)} · Vuelo con TA: {v(s.flightTotal)}</p><p>Hotel: TA del 18% ya incluida en el valor de origen.</p><p>Vuelo + hotel con TA: {v(p.precio_base_vuelo_hotel)}</p><p>{s.transferStatus==='INCLUIDO'?`Traslado original: ${v(s.transferBase)} · TA (${s.serviceTAPercent}%): ${v(s.transferTA)} · Traslado con TA: ${v(s.transferAmount)}`:'No incluye traslados.'}</p><p>Asistencia médica: {s.days} días · Base diaria {v(s.medicalDailyBase)} · Base {v(s.medicalBase)} · TA ({s.serviceTAPercent}%): {v(s.medicalTA)} · Total {v(s.medicalTotal)}</p><p>{'Total del plan'}: {money(p.precio_paquete_persona,p.moneda)} por persona</p></div>;}
+ export function CatalogCancellation({rate:p}:{rate:CatalogRate}){return<div className="space-y-1 text-sm"><p>{p.cancelacion_gratuita===1||p.cancelacion_gratuita===true?'Cancelación gratuita'+(p.cancelacion_gratis_hasta?' hasta '+datePretty(p.cancelacion_gratis_hasta):' · fecha no indicada'):p.cancelacion_gratuita===0?'No reembolsable':'Cancelación sin verificar'}</p><p><b>Política:</b> {p.politica_cancelacion||'No informada; estado desconocido.'}</p>{p.penalidad_cancelacion&&<p><b>Penalidad:</b> {p.penalidad_cancelacion}</p>}</div>;}
+-export function CatalogRateCard({rate:p,selected,onSelect}:{rate:CatalogRate;selected:boolean;onSelect:()=>void}){const m=p._avioa_selection,d=m.difference,partial=p.serviceBreakdown?.transferStatus==='PENDIENTE';return<article data-testid={'catalog-rate-'+p.id} className={'space-y-3 rounded-xl border p-4 '+(selected?'border-primary bg-primary/5':'')}><h4 className="font-semibold">{p.origen} → {p.destino_vuelo} · {datePretty(p.ida)} al {datePretty(p.regreso)}</h4><p>{p.noches} noches · {p.habitacion||'Habitación no especificada'} · Régimen: {p.regimen==='SOLO HABITACION'?'Solo alojamiento (sin alimentación)':p.regimen||'No especificado'}</p><p className="text-sm">Paquete #{p.id} · Captura {m.capture} · {m.current?'Captura más reciente':'Captura anterior'} · {m.recommended?'Recomendada en esta captura':'Otra tarifa o habitación'}</p><CatalogCancellation rate={p}/><p className="font-semibold">{money(p.precio_paquete_persona,p.moneda)} por persona{partial?' · precio parcial sin traslado':''}</p><p className="text-sm">Ocupación {occupancy(p)}</p>{d?<p className="text-sm">Diferencia {partial?'del importe parcial':'total'} frente al paquete #{d.registro_recomendado}: {d.valor>=0?'+':''}{money(d.valor,d.moneda)} por persona.{!d.cancelacion_equivalente?' Equivalencia de cancelación no comprobada.':''}</p>:!m.recommended&&occupancy(p)==='no especificada'?<p>Distribución de ocupación no comparable; no se muestra diferencia.</p>:null}<Button variant={selected?'secondary':'outline'} onClick={onSelect}>{selected?'Seleccionado':'Seleccionar'}</Button><details><summary>Ver desglose y cancelación</summary><CatalogBreakdown rate={p}/><p>Selección: {m.criterion}</p></details><CatalogLinks rate={p}/></article>;}
++export function CatalogRateCard({rate:p,selected,onSelect}:{rate:CatalogRate;selected:boolean;onSelect:()=>void}){const m=p._avioa_selection,d=m.difference,withoutTransfer=p.serviceBreakdown&&p.serviceBreakdown.transferStatus!=='INCLUIDO';return<article data-testid={'catalog-rate-'+p.id} className={'space-y-3 rounded-xl border p-4 '+(selected?'border-primary bg-primary/5':'')}><h4 className="font-semibold">{p.origen} → {p.destino_vuelo} · {datePretty(p.ida)} al {datePretty(p.regreso)}</h4><p>{p.noches} noches · {p.habitacion||'Habitación no especificada'} · Régimen: {p.regimen==='SOLO HABITACION'?'Solo alojamiento (sin alimentación)':p.regimen||'No especificado'}</p><p className="text-sm">Paquete #{p.id} · Captura {m.capture} · {m.current?'Captura más reciente':'Captura anterior'} · {m.recommended?'Recomendada en esta captura':'Otra tarifa o habitación'}</p><CatalogCancellation rate={p}/><p className="font-semibold">{money(p.precio_paquete_persona,p.moneda)} por persona{withoutTransfer?' · No incluye traslados.':''}</p><p className="text-sm">Ocupación {occupancy(p)}</p>{d?<p className="text-sm">Diferencia total frente al paquete #{d.registro_recomendado}: {d.valor>=0?'+':''}{money(d.valor,d.moneda)} por persona.{!d.cancelacion_equivalente?' Equivalencia de cancelación no comprobada.':''}</p>:!m.recommended&&occupancy(p)==='no especificada'?<p>Distribución de ocupación no comparable; no se muestra diferencia.</p>:null}<Button variant={selected?'secondary':'outline'} onClick={onSelect}>{selected?'Seleccionado':'Seleccionar'}</Button><details><summary>Ver desglose y cancelación</summary><CatalogBreakdown rate={p}/><p>Selección: {m.criterion}</p></details><CatalogLinks rate={p}/></article>;}

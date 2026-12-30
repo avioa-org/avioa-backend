@@ -134,12 +134,7 @@ export function buildDerivedOffer(h: any, p: any) {
       o.includes.push(
         `Traslado: ${ecCurrency(services.transferAmount, 'COP')} por persona; trayectos por confirmar`,
       );
-    else
-      o.excludes.push(
-        services.transferStatus === 'NO_APLICA'
-          ? 'Traslados: no aplica para nacionales'
-          : 'Traslado pendiente de cotizar; no incluido en el total parcial',
-      );
+    else o.excludes.push('No incluye traslados.');
     o.variants[0].notes += '\n' + hunterServicesText(p);
     o.serviceBreakdown = clone(services);
   }

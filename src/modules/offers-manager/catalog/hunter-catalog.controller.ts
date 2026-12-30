@@ -33,8 +33,20 @@ export class HunterCatalogController {
   ) {}
   @Get('native/catalog/extraordinary')
   @Header('Cache-Control', 'no-store')
-  extraordinary(@CurrentUser() user: ICurrentUser) {
-    return this.catalog.extraordinary(user);
+  extraordinary(
+    @CurrentUser() user: ICurrentUser,
+    @Query('history') history?: string,
+    @Query('badge') badge?: string,
+  ) {
+    return this.catalog.extraordinary(user, history === '1', badge === '1');
+  }
+  @Post('native/catalog/extraordinary/status')
+  @HttpCode(200)
+  changeAlert(
+    @CurrentUser() user: ICurrentUser,
+    @Body() body: Record<string, unknown>,
+  ) {
+    return this.catalog.changeAlert(user, body);
   }
   @Get('native/catalog')
   @Header('Cache-Control', 'no-store')

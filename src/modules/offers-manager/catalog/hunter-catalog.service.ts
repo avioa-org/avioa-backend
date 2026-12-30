@@ -1,3 +1,5 @@
+import { Interval } from '@nestjs/schedule';
+import { enabled, remember, listAlerts, setStatus } from './alert-store';
 import { ExtraordinaryFeed } from './extraordinary-feed';
 import { hunterOccupancyMessageIssue } from './hunter-occupancy';
 import {
@@ -88,10 +90,26 @@ export class HunterCatalogService {
     private readonly offers: OffersManagerNativeService,
   ) {}
   private feed?: ExtraordinaryFeed;
-  async extraordinary(user: ICurrentUser) {
+  @Interval(180000)
+  async captureAlerts() {
+    if (!enabled()) return;
+    this.feed ??= new ExtraordinaryFeed(this.prisma, this.data);
+    await remember(this.prisma, await this.feed.get());
+  }
+  changeAlert(user: ICurrentUser, body: Record<string, unknown>) {
+    this.offers.policy.assertAction(user, 'update');
+    return setStatus(this.prisma, body, user.email || String(user.userId));
+  }
+  async extraordinary(user: ICurrentUser, history = false, badge = false) {
     this.offers.policy.assertRead(user);
     this.feed ??= new ExtraordinaryFeed(this.prisma, this.data);
-    return this.feed.get();
+    return listAlerts(
+      this.prisma,
+      await this.feed.get(),
+      history,
+      badge,
+      this.offers.policy.session(user).canUpdate,
+    );
   }
   async snapshot(user: ICurrentUser, filters: CatalogFilters = {}) {
     this.offers.policy.assertRead(user);

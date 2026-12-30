@@ -65,7 +65,7 @@ export function group(r: Row) {
   } catch {
     return '';
   }
-  return JSON.stringify([...parts, r.noches]);
+  return JSON.stringify([...parts, r.noches, r.transfer ?? 'unknown']);
 }
 
 // Feed one capture day at a time in ascending order. Repeated fares never add days.
@@ -141,9 +141,14 @@ export function detect(
       id: r.id,
       code: norm(r.hotel_code),
       comparable: group(r),
+      transfer: String(r.transfer ?? 'unknown'),
+      fixedServices: r.fixedServices ?? null,
+      taxPercent: r.taxPercent ?? null,
       key: [
         day,
         r.hotel_code,
+        r.transfer,
+        r.noches,
         r.origen,
         r.destino_vuelo,
         r.ida,
@@ -213,6 +218,7 @@ export function cards(signals: Signal[]) {
       x.returnDate,
       x.nights,
       norm(x.board),
+      x.transfer,
     ]);
     const list = groups.get(k) ?? [];
     list.push(qualify(x));
@@ -231,6 +237,8 @@ export function cards(signals: Signal[]) {
       return {
         ...main,
         alternatives,
+        priority: list.some((v) => meets(v, 15)),
+        attention: list.some((v) => v.warnings.length > 0),
         key:
           main.key.slice(0, 11) + JSON.stringify(list.map((r) => r.key).sort()),
       };

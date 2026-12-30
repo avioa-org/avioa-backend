@@ -97,8 +97,11 @@ function hunterServiceRate(h: any, p: any): any {
   );
   const flightFixed: any = flightFixedCharge(p),
     flightBase: any = flightTaxBase(p);
-  if (!Number.isFinite(flightBase)) throw Error('Cargo fijo del vuelo inválido.');
-  const flightTA: any = round((flightBase * HUNTER_SERVICES.flightTAPercent) / 100);
+  if (!Number.isFinite(flightBase))
+    throw Error('Cargo fijo del vuelo inválido.');
+  const flightTA: any = round(
+    (flightBase * HUNTER_SERVICES.flightTAPercent) / 100,
+  );
   const flightTotal: any = round(flightBase + flightTA + flightFixed),
     base: any = round(originalBase + flightTA);
   const domestic: any = HUNTER_SERVICES.domesticDestinations.includes(
@@ -202,7 +205,7 @@ function hunterMessageChoice(p: any, index: any): any {
     `🗓️ ${ecFriendlyDate(p.ida)} al ${ecFriendlyDate(p.regreso)}`,
     `🛏️ ${p.habitacion || 'Habitación por confirmar'}`,
     `🍽️ Alimentación: ${p.regimen || 'Por confirmar'}`,
-    `💰 ${ecCurrency(p.precio_paquete_persona, p.moneda)} por persona${p.serviceBreakdown?.transferStatus === 'PENDIENTE' ? ' · sin traslado' : ''}`,
+    `💰 ${ecCurrency(p.precio_paquete_persona, p.moneda)} por persona${p.serviceBreakdown && p.serviceBreakdown.transferStatus !== 'INCLUIDO' ? ' · No incluye traslados.' : ''}`,
   ].join('\n');
 }
 // Original EXT-00200 hunterHotelChargeLines
@@ -311,12 +314,8 @@ function hunterCustomerMessage(
     '🚫 *No incluye / servicios a consultar:*',
     '• Equipaje adicional, tours y entradas: consultar inclusiones.',
   );
-  if (service?.transferStatus === 'PENDIENTE')
-    lines.push(
-      '• Traslados pendientes de cotizar; no incluidos en el precio mostrado.',
-    );
-  if (service?.transferStatus === 'NO_APLICA')
-    lines.push('• Traslados: no aplica en planes nacionales.');
+  if (service && service.transferStatus !== 'INCLUIDO')
+    lines.push('• No incluye traslados.');
   lines.push(
     '',
     '📋 *Condiciones importantes:*',
@@ -352,9 +351,7 @@ function hunterServicesText(p) {
   const transfer =
     s.transferStatus === 'INCLUIDO'
       ? `Traslado original: ${ecCurrency(s.transferBase, 'COP')} por persona\nTA del traslado (${s.serviceTAPercent}%): ${ecCurrency(s.transferTA, 'COP')}\nTraslado con TA: ${ecCurrency(s.transferAmount, 'COP')} por persona`
-      : s.transferStatus === 'NO_APLICA'
-        ? 'Traslados: no aplica para nacionales'
-        : 'Traslado pendiente de cotizar; no incluido en el total parcial';
-  return `Vuelo original: ${ecCurrency(s.flightBase, 'COP')}${s.flightFixedCharge ? `\nCargo fijo Viva México (sin TA): ${ecCurrency(s.flightFixedCharge, 'COP')}` : ''}\nTA del vuelo (${s.flightTAPercent}%): ${ecCurrency(s.flightTA, 'COP')}\nVuelo con TA: ${ecCurrency(s.flightTotal, 'COP')}\nHotel: TA del 18% ya incluida en el valor de origen\nVuelo + hotel con TA: ${ecCurrency(p.precio_base_vuelo_hotel, 'COP')}\n${transfer}\nAsistencia médica original: ${s.days} días × ${ecCurrency(s.medicalDailyBase, 'COP')} = ${ecCurrency(s.medicalBase, 'COP')}\nTA de la asistencia médica (${s.serviceTAPercent}%): ${ecCurrency(s.medicalTA, 'COP')}\nAsistencia médica con TA: ${s.days} días × ${ecCurrency(s.medicalDaily, 'COP')} = ${ecCurrency(s.medicalTotal, 'COP')} por persona\n${s.transferStatus === 'PENDIENTE' ? 'Total parcial' : 'Total del plan'}: ${ecCurrency(p.precio_paquete_persona, 'COP')} por persona`;
+      : 'No incluye traslados.';
+  return `Vuelo original: ${ecCurrency(s.flightBase, 'COP')}${s.flightFixedCharge ? `\nCargo fijo Viva México (sin TA): ${ecCurrency(s.flightFixedCharge, 'COP')}` : ''}\nTA del vuelo (${s.flightTAPercent}%): ${ecCurrency(s.flightTA, 'COP')}\nVuelo con TA: ${ecCurrency(s.flightTotal, 'COP')}\nHotel: TA del 18% ya incluida en el valor de origen\nVuelo + hotel con TA: ${ecCurrency(p.precio_base_vuelo_hotel, 'COP')}\n${transfer}\nAsistencia médica original: ${s.days} días × ${ecCurrency(s.medicalDailyBase, 'COP')} = ${ecCurrency(s.medicalBase, 'COP')}\nTA de la asistencia médica (${s.serviceTAPercent}%): ${ecCurrency(s.medicalTA, 'COP')}\nAsistencia médica con TA: ${s.days} días × ${ecCurrency(s.medicalDaily, 'COP')} = ${ecCurrency(s.medicalTotal, 'COP')} por persona\nTotal del plan: ${ecCurrency(p.precio_paquete_persona, 'COP')} por persona`;
 }
 export { hunterServicesText };

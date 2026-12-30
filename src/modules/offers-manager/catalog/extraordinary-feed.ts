@@ -8,7 +8,7 @@ import {
 import type { PrismaService } from 'src/infrastructure/prisma/prisma.service';
 import type { OffersDataProvider } from '../config/offers-data.provider';
 
-type Item = ReturnType<typeof cards>[number];
+export type Item = ReturnType<typeof cards>[number];
 export type Feed = {
   day: string;
   latest: string | null;
@@ -67,14 +67,27 @@ export class ExtraordinaryFeed {
       const hotels = new Map(
         this.data.hotels.map((h) => [hunterHotelKey(h.hotel_id), h] as const),
       );
-      const price = (r: Record<string, any>) => {
-        const h = hotels.get(hunterHotelKey(r.hotel_code));
-        if (!h || czRouteIssue(h, [r])) return NaN;
-        const priced = hunterServiceRate(h, r);
-        return priced.serviceBreakdown.transferStatus === 'PENDIENTE'
-          ? NaN
-          : priced.precio_paquete_persona;
-      };
+      const prepare = (rows: Record<string, any>[]) =>
+        rows
+          .map((r) => {
+            const h = hotels.get(hunterHotelKey(r.hotel_code));
+            if (!h || czRouteIssue(h, [r])) return null;
+            try {
+              const priced = hunterServiceRate(h, r);
+              const s = priced.serviceBreakdown;
+              return {
+                ...r,
+                transfer: s.transferStatus === 'INCLUIDO' ? 'with' : 'without',
+                fixedServices: s.medicalTotal + (s.transferAmount ?? 0),
+                taxPercent: s.flightTAPercent,
+                commercial: priced.precio_paquete_persona,
+              };
+            } catch {
+              return null;
+            }
+          })
+          .filter(Boolean) as Record<string, any>[];
+      const price = (r: Record<string, any>) => r.commercial;
       const signature = JSON.stringify(past);
       if (signature !== this.signature) {
         const next: History = new Map();
@@ -86,7 +99,7 @@ export class ExtraordinaryFeed {
           });
           if (+row.updatedAt !== +d.updatedAt)
             throw Error('Captura en actualización');
-          addDay(next, d.captureDate, JSON.parse(row.payload), price);
+          addDay(next, d.captureDate, prepare(JSON.parse(row.payload)), price);
           await new Promise<void>((resolve) => setImmediate(resolve));
         }
         this.history = next;
@@ -100,7 +113,7 @@ export class ExtraordinaryFeed {
         detect(
           this.history,
           day,
-          selectRows(JSON.parse(current.payload), { now }).current,
+          prepare(selectRows(JSON.parse(current.payload), { now }).current),
           price,
           10,
         ),
