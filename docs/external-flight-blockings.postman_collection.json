@@ -1,0 +1,347 @@
+{
+  "info": {
+    "name": "Avioa - External Access & Flight Blockings API",
+    "description": "Colección para administrar agentes externos, API Keys, permisos, logs y consumir el módulo flight-blockings.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3001/api/v1" },
+    { "key": "adminToken", "value": "" },
+    { "key": "agentId", "value": "" },
+    { "key": "apiKeyId", "value": "" },
+    { "key": "apiKey", "value": "" },
+    { "key": "blockId", "value": "" },
+    { "key": "serviceId", "value": "" },
+    { "key": "fileId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "1. Admin - External Access",
+      "item": [
+        {
+          "name": "Catálogo de módulos y operaciones",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" }
+            ],
+            "url": "{{baseUrl}}/external-access/catalog"
+          }
+        },
+        {
+          "name": "Crear agente externo",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"agente-reservas-ia\",\n  \"description\": \"Agente externo para gestión de bloqueos\",\n  \"rateLimitPerMin\": 120,\n  \"allowedIps\": []\n}"
+            },
+            "url": "{{baseUrl}}/external-access/agents"
+          }
+        },
+        {
+          "name": "Listar agentes",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" }
+            ],
+            "url": "{{baseUrl}}/external-access/agents"
+          }
+        },
+        {
+          "name": "Generar API Key para agente",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Producción 2026\"\n}"
+            },
+            "url": "{{baseUrl}}/external-access/agents/{{agentId}}/keys"
+          }
+        },
+        {
+          "name": "Asignar permisos al agente (Acceso total)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"permissions\": [\n    {\n      \"module\": \"FLIGHT_BLOCKINGS\",\n      \"operations\": [\"*\"]\n    }\n  ]\n}"
+            },
+            "url": "{{baseUrl}}/external-access/agents/{{agentId}}/permissions"
+          }
+        },
+        {
+          "name": "Revocar API Key",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" }
+            ],
+            "url": "{{baseUrl}}/external-access/keys/{{apiKeyId}}/revoke"
+          }
+        },
+        {
+          "name": "Consultar logs de actividad",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" }
+            ],
+            "url": "{{baseUrl}}/external-access/logs?agentId={{agentId}}&page=1&limit=50"
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Agente - Flight Blockings API",
+      "item": [
+        {
+          "name": "Obtener tablero completo",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "X-API-Key", "value": "{{apiKey}}" }],
+            "url": "{{baseUrl}}/external/flight-blockings/board"
+          }
+        },
+        {
+          "name": "Listar bloqueos (con filtros)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "X-API-Key", "value": "{{apiKey}}" }],
+            "url": "{{baseUrl}}/external/flight-blockings/blocks?onlyAvailable=true"
+          }
+        },
+        {
+          "name": "Obtener bloqueo por ID",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "X-API-Key", "value": "{{apiKey}}" }],
+            "url": "{{baseUrl}}/external/flight-blockings/blocks/{{blockId}}"
+          }
+        },
+        {
+          "name": "Crear o actualizar bloqueo",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "X-API-Key", "value": "{{apiKey}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"data\": {\n    \"code\": \"AV-101\",\n    \"title\": \"Bogotá - Punta Cana\",\n    \"departDate\": \"2026-07-15\",\n    \"returnDate\": \"2026-07-22\",\n    \"departTime\": \"08:30\",\n    \"returnTime\": \"16:45\",\n    \"origin\": \"BOG\",\n    \"destination\": \"PUJ\",\n    \"flight\": \"AV101\",\n    \"capacity\": 30,\n    \"notes\": \"Creado vía API\",\n    \"aliases\": [\"BOG-PUJ-JUL\"]\n  }\n}"
+            },
+            "url": "{{baseUrl}}/external/flight-blockings/blocks"
+          }
+        },
+        {
+          "name": "Importar bloqueos (JSON)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "X-API-Key", "value": "{{apiKey}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"rows\": []\n}"
+            },
+            "url": "{{baseUrl}}/external/flight-blockings/blocks/import"
+          }
+        },
+        {
+          "name": "Importar bloqueos (Excel)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "X-API-Key", "value": "{{apiKey}}" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [{ "key": "file", "type": "file", "src": "" }]
+            },
+            "url": "{{baseUrl}}/external/flight-blockings/blocks/import-excel"
+          }
+        },
+        {
+          "name": "Actualizar notas de bloqueo",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "X-API-Key", "value": "{{apiKey}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"notes\": \"Nota actualizada por agente\"\n}"
+            },
+            "url": "{{baseUrl}}/external/flight-blockings/blocks/{{blockId}}/notes"
+          }
+        },
+        {
+          "name": "Ajustar inventario Drive",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "X-API-Key", "value": "{{apiKey}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"revision\": 1,\n  \"inventorySignature\": \"...\",\n  \"mode\": \"remaining\",\n  \"quantity\": 10,\n  \"reason\": \"Ajuste automático de cupo\"\n}"
+            },
+            "url": "{{baseUrl}}/external/flight-blockings/blocks/{{blockId}}/drive-inventory"
+          }
+        },
+        {
+          "name": "Completar o reabrir (payment/names)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "X-API-Key", "value": "{{apiKey}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"complete\",\n  \"kind\": \"payment\",\n  \"revision\": 1,\n  \"signature\": \"...\"\n}"
+            },
+            "url": "{{baseUrl}}/external/flight-blockings/blocks/{{blockId}}/status"
+          }
+        },
+        {
+          "name": "Eliminar bloqueo",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "X-API-Key", "value": "{{apiKey}}" }],
+            "url": "{{baseUrl}}/external/flight-blockings/blocks/{{blockId}}?revision=1"
+          }
+        },
+        {
+          "name": "Agregar reserva manual",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "X-API-Key", "value": "{{apiKey}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"requestId\": \"550e8400-e29b-41d4-a716-446655440000\",\n  \"blockId\": \"{{blockId}}\",\n  \"reference\": \"REF-001\",\n  \"passenger\": \"Juan Pérez\",\n  \"advisor\": \"Agente IA\",\n  \"seats\": 2\n}"
+            },
+            "url": "{{baseUrl}}/external/flight-blockings/reservations/manual"
+          }
+        },
+        {
+          "name": "Eliminar reserva manual",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "X-API-Key", "value": "{{apiKey}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"signature\": \"...\"\n}"
+            },
+            "url": "{{baseUrl}}/external/flight-blockings/reservations/manual/{{serviceId}}"
+          }
+        },
+        {
+          "name": "Eliminar reservas",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "X-API-Key", "value": "{{apiKey}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"serviceIds\": [\"{{serviceId}}\"]\n}"
+            },
+            "url": "{{baseUrl}}/external/flight-blockings/reservations/delete"
+          }
+        },
+        {
+          "name": "Vincular reserva a bloqueo",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "X-API-Key", "value": "{{apiKey}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"blockId\": \"{{blockId}}\",\n  \"seats\": 2,\n  \"signature\": \"...\"\n}"
+            },
+            "url": "{{baseUrl}}/external/flight-blockings/reservations/{{serviceId}}/link"
+          }
+        },
+        {
+          "name": "Dividir reserva (splits)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "X-API-Key", "value": "{{apiKey}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"signature\": \"...\",\n  \"revision\": \"1\",\n  \"splits\": [\n    { \"code\": \"AV-101\", \"passengers\": 2, \"note\": \"Split 1\" }\n  ]\n}"
+            },
+            "url": "{{baseUrl}}/external/flight-blockings/reservations/{{serviceId}}/split"
+          }
+        },
+        {
+          "name": "Revisar reserva",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "X-API-Key", "value": "{{apiKey}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reviewKey\": \"...\",\n  \"signature\": \"...\"\n}"
+            },
+            "url": "{{baseUrl}}/external/flight-blockings/reservations/review"
+          }
+        },
+        {
+          "name": "Subir archivo adjunto",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "X-API-Key", "value": "{{apiKey}}" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "file", "type": "file", "src": "" },
+                { "key": "blockId", "type": "text", "value": "{{blockId}}" },
+                { "key": "kind", "type": "text", "value": "payment" }
+              ]
+            },
+            "url": "{{baseUrl}}/external/flight-blockings/files"
+          }
+        },
+        {
+          "name": "Descargar archivo adjunto",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "X-API-Key", "value": "{{apiKey}}" }],
+            "url": "{{baseUrl}}/external/flight-blockings/files/{{fileId}}"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -24,6 +24,7 @@ import {
 } from 'src/common/decorator/agent-permission.decorator';
 import { AgentPermissionGuard } from 'src/common/guards/agent-permission.guard';
 import { ApiKeyGuard } from 'src/common/guards/api-key.guard';
+import { ExternalQueryOnlyGuard } from 'src/common/guards/external-query-only.guard';
 import { ApiActivityInterceptor } from 'src/common/interceptors/api-activity.interceptor';
 import {
   ExternalModule,
@@ -32,9 +33,15 @@ import {
 } from '../external-access/external-access.constants';
 import type { Actor, Upload } from './contracts';
 import { FlightBlockingsService } from './flight-blockings.service';
+import {
+  blockQuery,
+  commercialBlock,
+  filterBlocks,
+} from './domain/block-query';
+import { routeIssues } from './domain/block-route';
 
 @Controller('external/flight-blockings')
-@UseGuards(ApiKeyGuard, AgentPermissionGuard)
+@UseGuards(ApiKeyGuard, AgentPermissionGuard, ExternalQueryOnlyGuard)
 @UseInterceptors(ApiActivityInterceptor)
 export class FlightBlockingsApiController {
   constructor(private readonly service: FlightBlockingsService) {}
@@ -66,44 +73,68 @@ export class FlightBlockingsApiController {
   @Header('Cache-Control', 'private, no-store')
   async listBlocks(
     @CurrentExternalAgent() agent: ExternalAgentContext,
-    @Query('code') code?: string,
-    @Query('origin') origin?: string,
-    @Query('destination') destination?: string,
-    @Query('departDate') departDate?: string,
-    @Query('onlyAvailable') onlyAvailable?: string,
+    @Query() query: Record<string, unknown>,
   ) {
+    const filters = this.parseFilters(query);
     const board = await this.service.getBoard(this.buildActor(agent));
-    const codeNeedle = code?.trim().toUpperCase();
-    const originNeedle = origin?.trim().toUpperCase();
-    const destNeedle = destination?.trim().toUpperCase();
-    const dateNeedle = departDate?.trim();
-    const onlyAvail = onlyAvailable === 'true';
+    const blocks = filterBlocks<(typeof board.blocks)[number]>(
+      board.blocks,
+      filters,
+    );
+    return { total: blocks.length, blocks };
+  }
 
-    const blocks = (
-      board.blocks as Array<(typeof board.blocks)[number]>
-    ).filter((b) => {
-      if (codeNeedle && !b.code.toUpperCase().includes(codeNeedle)) {
-        return false;
-      }
-      if (originNeedle && !b.origin.toUpperCase().includes(originNeedle)) {
-        return false;
-      }
-      if (destNeedle && !b.destination.toUpperCase().includes(destNeedle)) {
-        return false;
-      }
-      if (dateNeedle && b.departDate !== dateNeedle) {
-        return false;
-      }
-      if (onlyAvail && (b.available === null || b.available <= 0)) {
-        return false;
-      }
-      return true;
+  private parseFilters(query: Record<string, unknown>) {
+    const result = blockQuery.safeParse(query);
+    if (!result.success) {
+      throw new BadRequestException({
+        message: 'Filtros inválidos.',
+        errors: result.error.flatten(),
+      });
+    }
+    return result.data;
+  }
+
+  @Get('commercial/blocks')
+  @RequireAgentPermission(ExternalModule.FLIGHT_BLOCKINGS, OPS.READ_COMERCIAL)
+  @Header('Cache-Control', 'private, no-store')
+  async listCommercialBlocks(
+    @CurrentExternalAgent() agent: ExternalAgentContext,
+    @Query() query: Record<string, unknown>,
+  ) {
+    if (query.code !== undefined) {
+      throw new BadRequestException(
+        'El filtro code no está disponible en la consulta comercial.',
+      );
+    }
+    const filters = this.parseFilters(query);
+    const board = await this.service.getBoard(this.buildActor(agent));
+    const blocks = filterBlocks<(typeof board.blocks)[number]>(
+      board.blocks,
+      filters,
+    ).map(commercialBlock);
+    return { total: blocks.length, blocks };
+  }
+
+  @Get('data-quality')
+  @RequireAgentPermission(ExternalModule.FLIGHT_BLOCKINGS, OPS.READ)
+  @Header('Cache-Control', 'private, no-store')
+  async getDataQuality(@CurrentExternalAgent() agent: ExternalAgentContext) {
+    const board = await this.service.getBoard(this.buildActor(agent));
+    const blocks = board.blocks.flatMap((block) => {
+      const issues = routeIssues(block);
+      return issues.length
+        ? [
+            {
+              id: block.id,
+              code: block.code,
+              departDate: block.departDate,
+              issues,
+            },
+          ]
+        : [];
     });
-
-    return {
-      total: blocks.length,
-      blocks,
-    };
+    return { total: blocks.length, blocks };
   }
 
   @Get('blocks/:id')

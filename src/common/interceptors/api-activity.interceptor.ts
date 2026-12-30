@@ -13,6 +13,7 @@ import {
   AGENT_OPERATION_KEY,
 } from '../decorator/agent-permission.decorator';
 import { ExternalAccessService } from 'src/modules/external-access/external-access.service';
+import { externalDuration, externalIp } from '../http/external-request';
 
 @Injectable()
 export class ApiActivityInterceptor implements NestInterceptor {
@@ -24,7 +25,6 @@ export class ApiActivityInterceptor implements NestInterceptor {
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     const request = context.switchToHttp().getRequest<Request>();
     const response = context.switchToHttp().getResponse<Response>();
-    const startedAt = Date.now();
 
     const moduleName = this.reflector.getAllAndOverride<string>(
       AGENT_MODULE_KEY,
@@ -46,11 +46,8 @@ export class ApiActivityInterceptor implements NestInterceptor {
         method: request.method,
         path: request.originalUrl || request.url,
         statusCode,
-        durationMs: Date.now() - startedAt,
-        ipAddress:
-          (typeof request.headers['x-forwarded-for'] === 'string'
-            ? request.headers['x-forwarded-for'].split(',')[0].trim()
-            : undefined) || request.ip,
+        durationMs: externalDuration(request),
+        ipAddress: externalIp(request),
         userAgent: request.headers['user-agent'],
         requestId: request.requestId,
         errorMessage,
@@ -62,8 +59,7 @@ export class ApiActivityInterceptor implements NestInterceptor {
         record(response.statusCode || 200);
       }),
       catchError((err: unknown) => {
-        const statusCode =
-          err instanceof HttpException ? err.getStatus() : 500;
+        const statusCode = err instanceof HttpException ? err.getStatus() : 500;
         const message =
           err instanceof Error ? err.message : 'Error interno en la petición';
         record(statusCode, message);
