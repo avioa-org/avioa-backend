@@ -24,7 +24,7 @@ Las rutas internas conservan su funcionamiento.
 y `onlyAvailable`. Solo la consulta completa admite `code`.
 
 `from` y `to` incluyen la fecha de salida y usan formato `YYYY-MM-DD`.
-La duración cuenta días calendario incluyendo salida y regreso. Los límites
+La duración cuenta días calendario incluyendo salida y regreso. Los limites
 de duración son inclusivos. Por ejemplo
 `/commercial/blocks?from=2027-01-01&to=2027-01-31&minDuration=3&maxDuration=7`.
 
