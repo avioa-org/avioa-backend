@@ -222,8 +222,22 @@ export class ExternalAccessService {
 
   async deleteAgent(agentId: string) {
     await this.getAgent(agentId);
-    await this.invalidateAgentKeysCache(agentId);
+    const keys = await this.prisma.apiKey.findMany({
+      where: { agentId },
+      select: { keyHash: true },
+    });
     await this.prisma.externalAgent.delete({ where: { agentId } });
+    if (keys.length) {
+      try {
+        await this.redisConnection
+          .getClient()
+          .del(...keys.map((key) => this.keyCacheKey(key.keyHash)));
+      } catch (err) {
+        this.logger.warn(
+          `No se pudo invalidar la caché del agente eliminado: ${(err as Error).message}`,
+        );
+      }
+    }
     return { deleted: true, agentId };
   }
 
@@ -408,8 +422,7 @@ export class ExternalAccessService {
 
     if (
       cached.agent.allowedIps.length > 0 &&
-      ipAddress &&
-      !cached.agent.allowedIps.includes(ipAddress)
+      (!ipAddress || !cached.agent.allowedIps.includes(ipAddress))
     ) {
       throw new ForbiddenException(
         'La IP de origen no está autorizada para este agente.',

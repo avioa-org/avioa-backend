@@ -7,6 +7,7 @@ export enum ExternalModule {
 
 export const FLIGHT_BLOCKINGS_OPERATIONS = {
   READ: 'read',
+  READ_COMERCIAL: 'read_comercial',
   VIEW_ZERO_AVAILABILITY: 'view_zero_availability',
   SAVE_BLOCK: 'save_block',
   IMPORT_BLOCKS: 'import_blocks',
@@ -38,7 +39,11 @@ export const EXTERNAL_OPERATIONS_CATALOG: Record<
       },
       {
         key: FLIGHT_BLOCKINGS_OPERATIONS.READ,
-        description: 'Consultar tablero, bloqueos y disponibilidad',
+        description: 'Consultar el tablero completo con información interna',
+      },
+      {
+        key: FLIGHT_BLOCKINGS_OPERATIONS.READ_COMERCIAL,
+        description: 'Consultar datos comerciales de vuelos, precios y cupos',
       },
       {
         key: FLIGHT_BLOCKINGS_OPERATIONS.VIEW_ZERO_AVAILABILITY,

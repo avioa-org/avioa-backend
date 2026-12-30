@@ -11,6 +11,7 @@ import {
   AGENT_OPERATION_KEY,
 } from '../decorator/agent-permission.decorator';
 import { ExternalAccessService } from 'src/modules/external-access/external-access.service';
+import { externalDuration, externalIp } from '../http/external-request';
 
 @Injectable()
 export class AgentPermissionGuard implements CanActivate {
@@ -41,7 +42,9 @@ export class AgentPermissionGuard implements CanActivate {
     const moduleOps = agent.permissions[requiredModule] ?? [];
     const allowed =
       moduleOps.includes('*') ||
-      (requiredOperation ? moduleOps.includes(requiredOperation) : moduleOps.length > 0);
+      (requiredOperation
+        ? moduleOps.includes(requiredOperation)
+        : moduleOps.length > 0);
 
     if (!allowed) {
       this.externalAccessService.logAccess({
@@ -53,8 +56,8 @@ export class AgentPermissionGuard implements CanActivate {
         method: request.method,
         path: request.originalUrl || request.url,
         statusCode: 403,
-        durationMs: 0,
-        ipAddress: request.ip,
+        durationMs: externalDuration(request),
+        ipAddress: externalIp(request),
         userAgent: request.headers['user-agent'],
         requestId: request.requestId,
         errorMessage: `Permiso denegado para ${requiredModule}:${requiredOperation ?? '*'}`,

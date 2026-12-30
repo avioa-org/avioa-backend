@@ -9,6 +9,11 @@ import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 import { RequestContext } from '../context/request-context.store';
 import {
+  externalDuration,
+  externalIp,
+  startExternalRequest,
+} from '../http/external-request';
+import {
   AGENT_MODULE_KEY,
   AGENT_OPERATION_KEY,
 } from '../decorator/agent-permission.decorator';
@@ -36,19 +41,11 @@ export class ApiKeyGuard implements CanActivate {
     return null;
   }
 
-  private getClientIp(request: Request): string | undefined {
-    const forwarded = request.headers['x-forwarded-for'];
-    if (typeof forwarded === 'string' && forwarded.trim()) {
-      return forwarded.split(',')[0].trim();
-    }
-    return request.ip || undefined;
-  }
-
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<Request>();
-    const startedAt = Date.now();
+    startExternalRequest(request);
     const rawKey = this.extractApiKey(request);
-    const clientIp = this.getClientIp(request);
+    const clientIp = externalIp(request);
     const moduleName = this.reflector.getAllAndOverride<string>(
       AGENT_MODULE_KEY,
       [context.getHandler(), context.getClass()],
@@ -65,7 +62,7 @@ export class ApiKeyGuard implements CanActivate {
         method: request.method,
         path: request.originalUrl || request.url,
         statusCode: 401,
-        durationMs: Date.now() - startedAt,
+        durationMs: externalDuration(request),
         ipAddress: clientIp,
         userAgent: request.headers['user-agent'],
         requestId: request.requestId,
@@ -86,8 +83,7 @@ export class ApiKeyGuard implements CanActivate {
       RequestContext.set('userEmail', `agent:${agent.agentName}`);
       return true;
     } catch (err) {
-      const statusCode =
-        err instanceof HttpException ? err.getStatus() : 401;
+      const statusCode = err instanceof HttpException ? err.getStatus() : 401;
       this.externalAccessService.logAccess({
         keyPrefix: rawKey.slice(0, 16),
         module: moduleName,
@@ -95,7 +91,7 @@ export class ApiKeyGuard implements CanActivate {
         method: request.method,
         path: request.originalUrl || request.url,
         statusCode,
-        durationMs: Date.now() - startedAt,
+        durationMs: externalDuration(request),
         ipAddress: clientIp,
         userAgent: request.headers['user-agent'],
         requestId: request.requestId,
