@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { routeIssues } from './domain/block-route';
 const text = (max = 200) => z.string().max(max);
 const date = z
   .string()
@@ -26,8 +27,8 @@ export const blockInput = z
     returnDate: optionalDate,
     departTime: time,
     returnTime: time,
-    origin: text(),
-    destination: text(),
+    origin: text().trim().min(1, 'El origen es obligatorio.'),
+    destination: text().trim().min(1, 'El destino es obligatorio.'),
     flight: text(),
     capacity: z.number().int().min(1).max(10000),
     notes: text(2000),
@@ -37,6 +38,10 @@ export const blockInput = z
   .refine(
     (v) => !v.returnDate || v.returnDate >= v.departDate,
     'Regreso anterior a la ida.',
+  )
+  .refine(
+    (v) => routeIssues(v).length === 0,
+    'El origen y el destino deben ser diferentes.',
   );
 export const splitInput = z.object({
   code: text(100),

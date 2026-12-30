@@ -40,6 +40,7 @@ import {
 } from './domain/flight-splits';
 import { attachFlightReviews } from './domain/flight-reviews';
 import { attachFlightArrival } from './domain/flight-inbox';
+import { routeIssues } from './domain/block-route';
 
 type Tx = Prisma.TransactionClient;
 const SHEET = '1NEyuaFSPM0gymMETM_fxMHI8VWDIVoRmvPT73tdOpWU';
@@ -1133,6 +1134,22 @@ export class FlightBlockingsService {
       const codeColIdx = rows[headerRowIdx].findIndex(
         (c) => String(c).toUpperCase().trim() === 'CODIGO',
       );
+      const routeHeader = (name: string) =>
+        rows[headerRowIdx].findIndex(
+          (c) =>
+            String(c)
+              .normalize('NFD')
+              .replace(/[\u0300-\u036f]/g, '')
+              .trim()
+              .toUpperCase() === name,
+        );
+      const originCol = routeHeader('ORIGEN');
+      const destinationCol = routeHeader('DESTINO');
+      if (originCol < 0 || destinationCol < 0) {
+        throw new Error(
+          'Agrega las columnas ORIGEN y DESTINO al encabezado antes de importar.',
+        );
+      }
 
       let year = new Date().getFullYear();
       for (let i = 0; i < headerRowIdx; i++) {
@@ -1214,6 +1231,16 @@ export class FlightBlockingsService {
 
         const capacity = parseInt(capacityRaw.replace(/[^\d]/g, '')) || null;
         const price = Number(priceRaw.replace(/[^\d]/g, '')) || 0;
+        const origin = String(r[originCol] || '')
+          .trim()
+          .toUpperCase();
+        const destination = String(r[destinationCol] || '')
+          .trim()
+          .toUpperCase();
+        const issues = routeIssues({ origin, destination });
+        if (issues.length) {
+          throw new Error(`Fila ${i + 1}, código ${code}: ${issues.join(' ')}`);
+        }
 
         blocksToInsert.push({
           code,
@@ -1223,8 +1250,8 @@ export class FlightBlockingsService {
           returnDate: parseDate(returnDateRaw),
           returnTime: parseTime(returnTimeRaw),
           capacity,
-          origin: '',
-          destination: '',
+          origin,
+          destination,
           flight: '',
           notes: '',
           aliases: [],
@@ -1245,34 +1272,46 @@ export class FlightBlockingsService {
         );
       }
 
-      let imported = 0;
-      for (const block of blocksToInsert) {
-        const exists = await this.prisma.flightBlocking.findUnique({
-          where: {
-            code_departDate: { code: block.code, departDate: block.departDate },
-          },
-        });
-
-        if (exists) {
-          if (exists.deletedAt) {
-            await this.prisma.flightBlocking.update({
-              where: { id: exists.id },
-              data: {
-                deletedAt: null,
-                title: block.title,
+      const imported = await this.transaction(async (tx) => {
+        let count = 0;
+        for (const block of blocksToInsert) {
+          const exists = await tx.flightBlocking.findUnique({
+            where: {
+              code_departDate: {
+                code: block.code,
+                departDate: block.departDate,
               },
-            });
-            imported++;
+            },
+          });
+
+          if (exists) {
+            if (exists.deletedAt) {
+              await tx.flightBlocking.update({
+                where: { id: exists.id },
+                data: {
+                  deletedAt: null,
+                  title: block.title,
+                  origin: block.origin,
+                  destination: block.destination,
+                },
+              });
+              count++;
+            }
+            continue;
           }
-          continue;
+
+          await tx.flightBlocking.create({ data: block });
+          count++;
         }
 
-        await this.prisma.flightBlocking.create({ data: block });
-        imported++;
-      }
-
-      await this.prisma.flightBlockingEvent.create({
-        data: { action: 'import_excel', data: { imported }, by: userId },
+        await tx.flightBlockingEvent.create({
+          data: {
+            action: 'import_excel',
+            data: { imported: count },
+            by: userId,
+          },
+        });
+        return count;
       });
 
       return { success: true, imported };

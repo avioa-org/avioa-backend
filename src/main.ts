@@ -20,6 +20,12 @@ async function bootstrap() {
   });
 
   app.useLogger(loggerConfig);
+  const trustedProxies = process.env.TRUSTED_PROXIES?.split(',')
+    .map((v) => v.trim())
+    .filter(Boolean);
+  if (trustedProxies?.length) {
+    app.getHttpAdapter().getInstance().set('trust proxy', trustedProxies);
+  }
   app.use(requestIdMiddleware);
   app.useGlobalFilters(new GlobalExceptionFilter());
   app.useGlobalInterceptors(new LoggingInterceptor());
