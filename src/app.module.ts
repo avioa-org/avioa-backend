@@ -46,6 +46,7 @@ import { DirectorioModule } from './modules/directorio/directorio.module';
 import { GoogleCalendarModule } from './modules/google-calendar/google-calendar.module';
 import { AviClickModule } from './modules/avi-click/avi-click.module';
 import { ExternalAccessModule } from './modules/external-access/external-access.module';
+import { SchedulesModule } from './modules/schedules/schedules.module';
 
 @Module({
   imports: [
@@ -102,6 +103,7 @@ import { ExternalAccessModule } from './modules/external-access/external-access.
     GoogleCalendarModule,
     AviClickModule,
     ExternalAccessModule,
+    SchedulesModule,
   ],
   controllers: [],
   providers: [
