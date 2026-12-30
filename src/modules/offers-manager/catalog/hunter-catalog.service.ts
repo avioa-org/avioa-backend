@@ -1,5 +1,11 @@
 import { Interval } from '@nestjs/schedule';
-import { enabled, remember, listAlerts, setStatus } from './alert-store';
+import {
+  reportAlert,
+  enabled,
+  remember,
+  listAlerts,
+  setStatus,
+} from './alert-store';
 import { ExtraordinaryFeed } from './extraordinary-feed';
 import { hunterOccupancyMessageIssue } from './hunter-occupancy';
 import {
@@ -95,6 +101,10 @@ export class HunterCatalogService {
     if (!enabled()) return;
     this.feed ??= new ExtraordinaryFeed(this.prisma, this.data);
     await remember(this.prisma, await this.feed.get());
+  }
+  report(user: ICurrentUser, body: Record<string, unknown>) {
+    this.offers.policy.assertRead(user);
+    return reportAlert(this.prisma, body, String(user.userId));
   }
   changeAlert(user: ICurrentUser, body: Record<string, unknown>) {
     this.offers.policy.assertAction(user, 'update');

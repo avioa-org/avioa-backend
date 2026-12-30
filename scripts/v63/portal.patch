@@ -1,0 +1,515 @@
+diff --git a/components/offers-manager/ExtraordinaryOffers.tsx b/components/offers-manager/ExtraordinaryOffers.tsx
+index 079d974145d1354ee9950547a52218e08f04baea..d8e4a12894805215714c02e3cdf498c9b51c578c 100644
+--- a/components/offers-manager/ExtraordinaryOffers.tsx
++++ b/components/offers-manager/ExtraordinaryOffers.tsx
+@@ -5,13 +5,22 @@ import { safeCatalogLink } from "@/lib/offers-manager/catalog-view";
+ import { useOffersWorkspace } from "./OffersWorkspaceProvider";
+ 
+ type Deal = {
++  phase: string;
++  checked: string;
++  expires: string;
+   transfer?: "with" | "without";
+   state?: string;
+   actor?: string;
+   version?: number;
+   alertId?: string;
+   detectedDay?: string;
+-  events?: { at: string; actor: string; state: string }[];
++  events?: {
++    at: string;
++    actor: string;
++    state: string;
++    price?: number;
++    rooms?: { room: string; price: number }[];
++  }[];
+   checks?: {
+     hours: number;
+     due: string;
+@@ -41,6 +50,7 @@ type Deal = {
+   flightUrl: string;
+ };
+ type Feed = {
++  protocol: number;
+   managed?: boolean;
+   canUpdate?: boolean;
+   day: string;
+@@ -76,6 +86,11 @@ export function useExtraordinary() {
+   const [seen, setSeen] = useState<string[]>([]);
+   const [tick, reload] = useState(0);
+   const [history, setHistory] = useState(false);
++  const [clock, clockAt] = useState(() => Date.now());
++  useEffect(() => {
++    const t = setInterval(() => clockAt(Date.now()), 1000);
++    return () => clearInterval(t);
++  }, []);
+   const [busy, setBusy] = useState(false);
+   const storage = "avioa:extra:v6:" + user;
+   useEffect(() => {
+@@ -94,10 +109,15 @@ export function useExtraordinary() {
+           {
+             params: history ? { history: 1 } : {},
+             signal: controller.signal,
+-            timeout: 45000,
++            timeout: 12000,
+           },
+         );
+-        if (!Array.isArray(data?.items) || data.day !== today()) throw Error();
++        if (
++          data?.protocol !== 63 ||
++          !Array.isArray(data?.items) ||
++          data.day !== today()
++        )
++          throw Error();
+         if (!controller.signal.aborted)
+           setState({ owner: user, archive: history, feed: data });
+       } catch {
+@@ -109,7 +129,7 @@ export function useExtraordinary() {
+       }
+     }
+     void refresh();
+-    const timer = setInterval(refresh, 180000);
++    const timer = setInterval(refresh, 15000);
+     document.addEventListener("visibilitychange", refresh);
+     window.addEventListener("storage", sync);
+     return () => {
+@@ -123,7 +143,15 @@ export function useExtraordinary() {
+     user && state?.owner === user && state.archive === history
+       ? state
+       : undefined;
+-  const feed = view?.feed?.day === today() ? view.feed : undefined;
++  const raw = view?.feed?.day === today() ? view.feed : undefined;
++  const feed = raw && {
++    ...raw,
++    items: history
++      ? raw.items
++      : raw.items.filter(
++          (r) => r.phase === "Disponible" && Date.parse(r.expires) > clock,
++        ),
++  };
+   function mark(key: string) {
+     const keys = Array.from(new Set([...read(storage), ...seen, key])).filter(
+       (k) => k.startsWith(today() + "|"),
+@@ -155,6 +183,7 @@ export function useExtraordinary() {
+         ).length ?? 0),
+     error: view?.error,
+     refresh: () => reload((x) => x + 1),
++    hide: () => setState(undefined),
+     user,
+     phase,
+   };
+@@ -186,6 +215,87 @@ export function ExtraordinaryOffers({
+       a.refresh();
+     }
+   }
++  const [reporting, setReporting] = useState("");
++  const [reason, setReason] = useState("");
++  async function report(r: Deal) {
++    if (!reason || saving) return;
++    setSaving(true);
++    try {
++      await api.post("/offers-manager/native/catalog/extraordinary/report", {
++        alertId: r.alertId,
++        version: r.version,
++        reason,
++      });
++      a.hide();
++      setNotice(
++        "Oferta oculta para el equipo. Revisión prioritaria solicitada.",
++      );
++      setReporting("");
++      setReason("");
++      window.dispatchEvent(new Event("avioa:extra"));
++    } catch {
++      setNotice(
++        "No se confirmó el reporte. Actualiza la lista antes de intentar de nuevo.",
++      );
++    } finally {
++      setSaving(false);
++      a.refresh();
++    }
++  }
++  async function copy(r: Deal) {
++    if (saving) return;
++    setSaving(true);
++    try {
++      const { data } = await api.get<Feed>(
++        "/offers-manager/native/catalog/extraordinary",
++        { timeout: 10000 },
++      );
++      const live = data.items.find(
++        (x) =>
++          x.alertId === r.alertId && x.version === r.version && x.key === r.key,
++      );
++      if (
++        data.protocol !== 63 ||
++        !live ||
++        live.phase !== "Disponible" ||
++        !(Date.parse(live.expires) > Date.now())
++      )
++        throw Error();
++      await navigator.clipboard.writeText(
++        [
++          live.destination + " desde " + live.origin,
++          live.departure +
++            " al " +
++            live.returnDate +
++            " · " +
++            live.nights +
++            " noches",
++          "Vuelos y alojamiento en " +
++            live.hotel +
++            ", " +
++            live.room +
++            " · " +
++            live.board +
++            ".",
++          "Precio final por persona en ocupación doble · " +
++            cop(live.price) +
++            " COP.",
++          live.transfer === "with"
++            ? "Incluye traslados."
++            : "No incluye traslados.",
++          "Sujeto a disponibilidad y confirmación de tarifa.",
++        ].join("\n"),
++      );
++      setNotice("Oferta copiada.");
++    } catch {
++      setNotice(
++        "No se pudo copiar. Revisa la vigencia de la oferta y el permiso del portapapeles.",
++      );
++    } finally {
++      setSaving(false);
++      a.refresh();
++    }
++  }
+   const [filter, setFilter] = useState("Todas");
+   const [ai, setAi] = useState(false);
+   const groups = (feed?.items ?? []).filter(
+@@ -238,13 +348,12 @@ export function ExtraordinaryOffers({
+         </button>
+       </div>
+       <p className="text-sm text-muted-foreground">
+-        Paquetes desde 10 % por debajo del mínimo de los 60 días anteriores.
+-        Comparamos la misma ruta, hotel, habitación, régimen y noches en al
+-        menos 3 días de captura. Pueden cambiar las fechas, los vuelos y las
+-        condiciones. Verifica disponibilidad y precio antes de cotizar.
+-        Excepcional desde 25 %, extraordinaria desde 15 % y oportunidad desde 10
+-        %. La confianza refleja los días comparables (baja 3–6, media 7–19, alta
+-        20 o más).
++        Paquetes verificados desde 15 % por debajo del mínimo de los 60 días
++        anteriores. Comparamos la misma ruta, hotel, habitación, régimen y
++        noches en al menos 3 días de captura. Pueden cambiar las fechas, los
++        vuelos y las condiciones. Verifica disponibilidad y precio antes de
++        cotizar. Excepcional desde 25 %, extraordinaria desde 15 %. La confianza
++        refleja los días comparables (baja 3–6, media 7–19, alta 20 o más).
+       </p>
+       <p role="status">{notice}</p>
+       {a.error ? (
+@@ -253,7 +362,9 @@ export function ExtraordinaryOffers({
+         </p>
+       ) : !feed ? (
+         <p>Consultando capturas…</p>
+-      ) : !a.history && feed.latest !== feed.day ? (
++      ) : !feed.managed ? (
++        <p>Las verificaciones aún no están habilitadas.</p>
++      ) : !a.history && !feed.items.length && feed.latest !== feed.day ? (
+         <p>
+           Aún no hay captura sincronizada de hoy. Última disponible ·{" "}
+           {feed.latest || "ninguna"}
+@@ -272,7 +383,7 @@ export function ExtraordinaryOffers({
+               "Todas",
+               "Excepcional",
+               "Extraordinaria",
+-              "Oportunidad",
++
+               "Por validar",
+               "Sin traslados",
+             ].map((label) => (
+@@ -303,7 +414,7 @@ export function ExtraordinaryOffers({
+             <p>Sin resultados con estos filtros.</p>
+           )}
+           {!feed.items.length && (
+-            <p>Sin coincidencias con suficiente historial por ahora.</p>
++            <p>No hay ofertas que coincidan con esta selección.</p>
+           )}
+           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+             {visible.map((r) => (
+@@ -342,6 +453,24 @@ export function ExtraordinaryOffers({
+                     Por validar · {w}
+                   </p>
+                 ))}
++                {a.history ? (
++                  <p className="rounded-md bg-muted p-2 font-semibold">
++                    Histórico · {r.phase} · No cotizar
++                  </p>
++                ) : (
++                  <p className="rounded-md bg-emerald-50 p-2 text-sm text-emerald-900">
++                    Verificada ·{" "}
++                    {new Date(r.checked).toLocaleString("es-CO", {
++                      timeZone: "America/Bogota",
++                    })}
++                    <br />
++                    Válida hasta{" "}
++                    {new Date(r.expires).toLocaleString("es-CO", {
++                      timeZone: "America/Bogota",
++                    })}{" "}
++                    (Colombia)
++                  </p>
++                )}
+                 <h3 className="text-lg font-bold">{r.hotel}</h3>
+                 <p className="text-sm">
+                   {r.board} · {r.room}
+@@ -353,9 +482,7 @@ export function ExtraordinaryOffers({
+                   <br />
+                   <span className="text-xs">
+                     Por persona · 2 adultos ·{" "}
+-                    {r.state === "Tarifa verificada"
+-                      ? "Tarifa verificada"
+-                      : "Precio de captura"}
++                    {a.history ? "Precio histórico" : "Precio verificado"}
+                   </span>
+                 </p>
+                 {r.transfer && (
+@@ -395,7 +522,7 @@ export function ExtraordinaryOffers({
+                   <div className="space-y-2 border-y py-2 text-sm">
+                     <div className="flex flex-wrap items-center justify-between gap-2">
+                       <strong>{r.state}</strong>
+-                      {feed.canUpdate && (
++                      {feed.canUpdate && !a.history && (
+                         <select
+                           aria-label={"Estado comercial de " + r.hotel}
+                           className="rounded border bg-background p-1"
+@@ -406,10 +533,9 @@ export function ExtraordinaryOffers({
+                           {[
+                             "Nueva",
+                             "En revisión",
+-                            "Tarifa verificada",
++
+                             "Oferta comercial creada",
+                             "Descartada",
+-                            "Precio actualizado",
+                           ].map((name) => (
+                             <option key={name}>{name}</option>
+                           ))}
+@@ -425,7 +551,11 @@ export function ExtraordinaryOffers({
+                             {new Date(e.at).toLocaleString("es-CO", {
+                               timeZone: "America/Bogota",
+                             })}{" "}
+-                            · {e.actor} · {e.state}
++                            · {e.actor} · {e.state}{" "}
++                            {e.price ? cop(e.price) + " COP" : ""}{" "}
++                            {e.rooms
++                              ?.map((x) => x.room + " " + cop(x.price))
++                              .join(" · ")}
+                           </p>
+                         ))}
+                       </details>
+@@ -486,52 +616,121 @@ export function ExtraordinaryOffers({
+                         {x.warnings?.map((w) => (
+                           <p key={w}>Por validar · {w}</p>
+                         ))}
+-                        {[
+-                          ["Ver hotel", x.hotelUrl],
+-                          ["Ver vuelo", x.flightUrl],
+-                        ].map(([text, url]) =>
+-                          safeCatalogLink(url) ? (
+-                            <a
+-                              key={text}
+-                              className="mr-3 text-primary"
+-                              href={safeCatalogLink(url)}
+-                              target="_blank"
+-                              rel="noopener noreferrer"
+-                            >
+-                              {text} ↗
+-                            </a>
+-                          ) : null,
+-                        )}
++                        {!a.history &&
++                          [
++                            ["Ver hotel", x.hotelUrl],
++                            ["Ver vuelo", x.flightUrl],
++                          ].map(([text, url]) =>
++                            safeCatalogLink(url) ? (
++                              <a
++                                key={text}
++                                className="mr-3 text-primary"
++                                href={safeCatalogLink(url)}
++                                target="_blank"
++                                rel="noopener noreferrer"
++                              >
++                                {text} ↗
++                              </a>
++                            ) : null,
++                          )}
+                       </div>
+                     ))}
+                   </details>
+                 )}
+-                <div className="flex flex-wrap gap-4 border-t pt-3 text-sm font-semibold text-primary">
+-                  {[
+-                    ["Ver hotel", r.hotelUrl],
+-                    ["Ver vuelo", r.flightUrl],
+-                  ].map(([label, url]) =>
+-                    safeCatalogLink(url) ? (
+-                      <a
+-                        key={label}
+-                        href={safeCatalogLink(url)}
+-                        target="_blank"
+-                        rel="noopener noreferrer"
++                {!a.history && (
++                  <>
++                    <div className="flex flex-wrap gap-4 border-t pt-3 text-sm font-semibold text-primary">
++                      {[
++                        ["Ver hotel", r.hotelUrl],
++                        ["Ver vuelo", r.flightUrl],
++                      ].map(([label, url]) =>
++                        safeCatalogLink(url) ? (
++                          <a
++                            key={label}
++                            href={safeCatalogLink(url)}
++                            target="_blank"
++                            rel="noopener noreferrer"
++                          >
++                            {label} ↗
++                          </a>
++                        ) : null,
++                      )}
++                      {!a.history && !a.seen.includes(r.key) && (
++                        <button
++                          type="button"
++                          className="ml-auto"
++                          onClick={() => a.mark(r.key)}
++                        >
++                          Marcar vista
++                        </button>
++                      )}
++                    </div>
++                    <div className="flex flex-wrap gap-3">
++                      <button
++                        type="button"
++                        disabled={saving}
++                        className="rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground"
++                        onClick={() => copy(r)}
+                       >
+-                        {label} ↗
+-                      </a>
+-                    ) : null,
+-                  )}
+-                  {!a.history && !a.seen.includes(r.key) && (
+-                    <button
+-                      type="button"
+-                      className="ml-auto"
+-                      onClick={() => a.mark(r.key)}
+-                    >
+-                      Marcar vista
+-                    </button>
+-                  )}
+-                </div>
++                        Copiar oferta
++                      </button>
++                      <button
++                        type="button"
++                        disabled={saving}
++                        className="rounded-md border border-red-300 px-3 py-2 text-sm text-red-700"
++                        onClick={() => {
++                          setReason("");
++                          setReporting(
++                            reporting === r.alertId ? "" : r.alertId || "",
++                          );
++                        }}
++                      >
++                        Reportar novedad
++                      </button>
++                    </div>
++                    {reporting === r.alertId && (
++                      <div className="space-y-2 rounded-lg border p-3 text-sm">
++                        <p>
++                          La oferta se ocultará para todo el equipo mientras se
++                          comprueban el vuelo y el hotel.
++                        </p>
++                        <select
++                          aria-label="Motivo del reporte"
++                          className="w-full rounded border bg-background p-2"
++                          value={reason}
++                          onChange={(e) => setReason(e.target.value)}
++                        >
++                          <option value="">Selecciona el motivo</option>
++                          {[
++                            "Vuelo no disponible",
++                            "Hotel no disponible",
++                            "Precio mayor",
++                            "Cambió la alimentación o habitación",
++                            "Enlace roto",
++                            "Otro motivo",
++                          ].map((x) => (
++                            <option key={x}>{x}</option>
++                          ))}
++                        </select>
++                        <button
++                          type="button"
++                          className="font-semibold text-red-700 disabled:opacity-50"
++                          disabled={saving || !reason}
++                          onClick={() => report(r)}
++                        >
++                          Confirmar reporte
++                        </button>
++                        <button
++                          type="button"
++                          className="ml-4"
++                          onClick={() => setReporting("")}
++                        >
++                          Cancelar
++                        </button>
++                      </div>
++                    )}
++                  </>
++                )}
+               </article>
+             ))}
+           </div>
+diff --git a/components/offers-manager/OfferBadge.tsx b/components/offers-manager/OfferBadge.tsx
+index 2849947600db18d8daa05a5862b7264d3825075c..ad31cebdc47294b0c91706c43e5533b1dbb6b8ca 100644
+--- a/components/offers-manager/OfferBadge.tsx
++++ b/components/offers-manager/OfferBadge.tsx
+@@ -3,9 +3,10 @@ import { useEffect, useState } from "react";
+ import { api } from "@/lib/axios";
+ import { hasModuleAccess, type UserWithModules } from "@/lib/permissions";
+ type Data = {
++  protocol: number;
+   id: string;
+   day: string;
+-  items: { key: string; attention: boolean }[];
++  items: { key: string; attention: boolean; expires: string }[];
+ };
+ const today = () =>
+   new Intl.DateTimeFormat("en-CA", {
+@@ -44,6 +45,7 @@ export function useOfferBadge(user: UserWithModules | null | undefined) {
+         const keys = new Set(Array.isArray(seen) ? seen : []);
+         if (!controller.signal.aborted)
+           set({
++            protocol: data.protocol,
+             id: owner,
+             day: data.day,
+             items: data.items.filter(
+@@ -57,7 +59,7 @@ export function useOfferBadge(user: UserWithModules | null | undefined) {
+       }
+     }
+     void update();
+-    const interval = setInterval(update, 180000);
++    const interval = setInterval(update, 30000);
+     document.addEventListener("visibilitychange", update);
+     window.addEventListener("avioa:extra", update);
+     window.addEventListener("storage", update);
+@@ -69,7 +71,10 @@ export function useOfferBadge(user: UserWithModules | null | undefined) {
+       window.removeEventListener("storage", update);
+     };
+   }, [id]);
+-  const rows = data && data.id === id && data.day === today() ? data.items : [];
++  const rows =
++    data?.protocol === 63 && data.id === id && data.day === today()
++      ? data.items.filter((x) => Date.parse(x.expires) > Date.now())
++      : [];
+   return { count: rows.length, warning: rows.some((r) => r.attention) };
+ }
+ export function OfferBadge({

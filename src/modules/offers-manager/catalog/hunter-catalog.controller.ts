@@ -40,6 +40,14 @@ export class HunterCatalogController {
   ) {
     return this.catalog.extraordinary(user, history === '1', badge === '1');
   }
+  @Post('native/catalog/extraordinary/report')
+  @HttpCode(200)
+  report(
+    @CurrentUser() user: ICurrentUser,
+    @Body() body: Record<string, unknown>,
+  ) {
+    return this.catalog.report(user, body);
+  }
   @Post('native/catalog/extraordinary/status')
   @HttpCode(200)
   changeAlert(
