@@ -115,7 +115,13 @@ async def hotel(r):
             html=await nav.obtener_html(url)
     l.verificar_ocupacion_y_fechas(html,start.isoformat(),out.isoformat(),r["nights"])
     rates=l.obtener_tarifas(html,start.isoformat(),now().date().isoformat())
-    return dict(link=url,rates=[dict(room=x["habitacion"],board=x["regimen"],price=x["precio_cop"]) for x in rates])
+    def rate(x):
+        item=dict(room=x["habitacion"],board=x["regimen"],price=x["precio_cop"])
+        if r.get("includePolicies66"):
+            item.update(cancellation=x.get("politica_cancelacion"),penalty=x.get("penalidad_cancelacion"),
+                        free=x.get("cancelacion_gratuita"),until=x.get("cancelacion_gratis_hasta"))
+        return item
+    return dict(link=url,rates=[rate(x) for x in rates])
 
 def evaluate(card,v,data):
     from urllib.parse import urlparse

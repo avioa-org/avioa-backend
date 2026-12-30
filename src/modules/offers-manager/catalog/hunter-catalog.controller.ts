@@ -1,3 +1,4 @@
+import { bridge66 } from './bridge66';
 import {
   CatalogSelectionDto,
   DerivedOfferDto,
@@ -31,6 +32,24 @@ export class HunterCatalogController {
     private readonly sync: HunterSyncService,
     private readonly offers: OffersManagerNativeService,
   ) {}
+  @Get('native/catalog/v66/feed')
+  @Header('Cache-Control', 'private, no-store')
+  feed66(@CurrentUser() user: ICurrentUser) {
+    this.offers.policy.assertRead(user);
+    return bridge66(String(user.userId), 'feed');
+  }
+
+  @Post('native/catalog/v66/request')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  request66(
+    @CurrentUser() user: ICurrentUser,
+    @Body() body: Record<string, unknown>,
+  ) {
+    this.offers.policy.assertRead(user);
+    return bridge66(String(user.userId), 'request', body);
+  }
+
   @Get('native/catalog/extraordinary')
   @Header('Cache-Control', 'no-store')
   extraordinary(

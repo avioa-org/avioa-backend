@@ -1,0 +1,28 @@
+"use client";
+import { useEffect, useRef } from "react";
+import { api } from "@/lib/axios";
+import { useOffersWorkspace } from "./OffersWorkspaceProvider";
+import { mount } from "./view66.mjs";
+
+export function Portal66() {
+  const host = useRef<HTMLDivElement>(null);
+  const { session, phase } = useOffersWorkspace();
+  const user = phase === "ready" && session?.canRead ? session.userId : "";
+  useEffect(() => {
+    const element = host.current;
+    if (!element || !user) return;
+    const controller = new AbortController();
+    const dispose = mount(element, async (path, body) => {
+      const base = "/offers-manager/native/catalog/v66/";
+      const options = { signal: controller.signal, timeout: 8000 };
+      if (path === "feed") return (await api.get(base + path, options)).data;
+      if (path === "request") return (await api.post(base + path, body, options)).data;
+      throw new Error("Acción desconocida");
+    });
+    return () => {
+      controller.abort();
+      dispose();
+    };
+  }, [user]);
+  return user ? <div ref={host} /> : <p>Comprobando acceso al catálogo…</p>;
+}
