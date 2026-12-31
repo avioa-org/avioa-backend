@@ -207,6 +207,37 @@ export class FlightBlockingsService {
       ...(row.deletedAt ? { deletedAt: row.deletedAt.toISOString() } : {}),
     }));
     const summary = summarizeBlocks(blocks, sources, links, today());
+    const dbg = summary.blocks.find((b) => b.code === 'E873VM');
+    if (dbg) {
+      console.log(
+        '[DBG E873VM]',
+        JSON.stringify(
+          {
+            code: dbg.code,
+            capacity: dbg.capacity,
+            sold: dbg.sold,
+            netSold: dbg.netSold,
+            available: dbg.available,
+            unresolved: dbg.unresolved,
+            inventoryUnresolved: dbg.inventoryUnresolved,
+            members: dbg.members?.map((m: any) => ({
+              id: m.id,
+              avi: m.avi,
+              blockId: m.blockId,
+              seats: m.seats,
+              reason: m.reason,
+              confirmed: m.confirmed,
+              cancelled: m.cancelled,
+              deletedAt: m.deletedAt,
+              status: m.status,
+              sourceSignature: m.sourceSignature,
+            })),
+          },
+          null,
+          2,
+        ),
+      );
+    }
     const splitServices = attachSplits(
       summary.services,
       splitRows.map((row) => ({
@@ -434,19 +465,15 @@ export class FlightBlockingsService {
         for (const row of rows) {
           const id = p.action === 'saveBlock' ? p.id : undefined;
 
-        
           const duplicate = await tx.flightBlocking.findUnique({
             where: {
               code_departDate: { code: row.code, departDate: row.departDate },
             },
           });
 
-       
           if (duplicate && duplicate.id !== id) {
             if (duplicate.deletedAt) {
-              
               if (id) {
-                
                 await tx.flightBlocking.update({
                   where: { id },
                   data: { deletedAt: new Date(), updatedBy: by },
@@ -470,30 +497,27 @@ export class FlightBlockingsService {
               );
               continue;
             } else {
-         
               throw new ConflictException(
                 `Ya existe un bloqueo activo con código "${row.code}" en la fecha ${row.departDate}.`,
               );
             }
           }
 
-       
           const existingRecord = id
             ? await tx.flightBlocking.findUnique({ where: { id } })
             : null;
 
           if (existingRecord) {
-            
             await tx.flightBlocking.update({
               where: { id: existingRecord.id },
               data: {
                 ...row,
                 source: 'manual',
-                drive: row.drive ? json(row.drive) : undefined, 
+                drive: row.drive ? json(row.drive) : undefined,
                 updatedBy: by,
-                deletedAt: null, 
+                deletedAt: null,
                 revision: { increment: 1 },
-           
+
                 ...(existingRecord.departDate !== row.departDate ||
                 existingRecord.capacity !== row.capacity
                   ? {
@@ -517,7 +541,6 @@ export class FlightBlockingsService {
               existingRecord.id,
             );
           } else {
-         
             const created = await tx.flightBlocking.create({
               data: {
                 ...(id ? { id } : {}),
