@@ -14,7 +14,6 @@ import { TwoFactorService } from 'src/infrastructure/two-factor/two-factor.servi
 
 @Module({
   imports: [
-    ScheduleModule.forRoot(),
     HttpModule,
     BullModule.registerQueue({ name: 'hotel-payment-alerts' }),
     PasswordVaultModule,

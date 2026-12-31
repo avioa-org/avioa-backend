@@ -210,6 +210,37 @@ export class FlightBlockingsService {
       ...(row.deletedAt ? { deletedAt: row.deletedAt.toISOString() } : {}),
     }));
     const summary = summarizeBlocks(blocks, sources, links, today());
+    const dbg = summary.blocks.find((b) => b.code === 'E873VM');
+    if (dbg) {
+      console.log(
+        '[DBG E873VM]',
+        JSON.stringify(
+          {
+            code: dbg.code,
+            capacity: dbg.capacity,
+            sold: dbg.sold,
+            netSold: dbg.netSold,
+            available: dbg.available,
+            unresolved: dbg.unresolved,
+            inventoryUnresolved: dbg.inventoryUnresolved,
+            members: dbg.members?.map((m: any) => ({
+              id: m.id,
+              avi: m.avi,
+              blockId: m.blockId,
+              seats: m.seats,
+              reason: m.reason,
+              confirmed: m.confirmed,
+              cancelled: m.cancelled,
+              deletedAt: m.deletedAt,
+              status: m.status,
+              sourceSignature: m.sourceSignature,
+            })),
+          },
+          null,
+          2,
+        ),
+      );
+    }
     const splitServices = attachSplits(
       summary.services,
       splitRows.map((row) => ({
