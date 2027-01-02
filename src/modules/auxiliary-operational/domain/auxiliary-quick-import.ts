@@ -54,13 +54,16 @@ export function parseQuickGrid(grid: unknown[][]) {
   let duplicates = 0,
     category = 'Mensajes generales';
   const seen = new Set<string>();
-  const header = rows.findIndex(
-    (r) =>
-      r.some((c) => ['titulo', 'nombre'].includes(quickNormalize(c))) &&
-      r.some((c) =>
-        ['respuesta', 'texto', 'mensaje'].includes(quickNormalize(c)),
-      ),
-  );
+  const titleHeaders = ['titulo', 'nombre'];
+  const bodyHeaders = ['respuesta', 'texto', 'mensaje'];
+  const header = rows.findIndex((r) => {
+    const names = r.map(quickNormalize);
+    return (
+      names.some((c) => bodyHeaders.includes(c)) &&
+      (names.some((c) => titleHeaders.includes(c)) ||
+        names.includes('categoria'))
+    );
+  });
   const add = (entry: QuickReply, n: number) => {
     if (!validQuick(entry)) {
       issues.push(
@@ -79,17 +82,43 @@ export function parseQuickGrid(grid: unknown[][]) {
   if (header >= 0) {
     const h = rows[header].map(quickNormalize),
       col = (names: string[]) => h.findIndex((x) => names.includes(x)),
-      t = col(['titulo', 'nombre']),
-      b = col(['respuesta', 'texto', 'mensaje']),
+      namedTitle = col(titleHeaders),
+      // En el documento de destinos, CATEGORIA contiene el nombre de la respuesta.
+      destinationFormat = namedTitle < 0 && col(['categoria']) >= 0,
+      t = destinationFormat ? col(['categoria']) : namedTitle,
+      b = col(bodyHeaders),
       c = col(['categoria', 'destino']),
       html = col(['html']);
+    let region = '';
+    let destination = '';
     rows.slice(header + 1).forEach((r, i) => {
       if (!r.some(Boolean)) return;
+      if (destinationFormat) {
+        // El documento intercala filas de sección en A y destinos en D.
+        // Estas filas no son respuestas y se aplican a las filas siguientes.
+        const populated = r
+          .map((value, index) => ({ value, index }))
+          .filter(({ value }) => !!value);
+        if (!r[b] && populated.length === 1) {
+          const { value, index } = populated[0];
+          if (index === t) {
+            region = value;
+            destination = '';
+            return;
+          }
+          if (index !== b && index !== html) {
+            destination = value;
+            return;
+          }
+        }
+      }
       add(
         {
           title: r[t] || '',
           body: r[b] || '',
-          category: r[c] || 'General',
+          category: destinationFormat
+            ? [region, destination].filter(Boolean).join(' / ') || 'General'
+            : r[c] || 'General',
           html: r[html] || '',
         },
         header + i + 2,
