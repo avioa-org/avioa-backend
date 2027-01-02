@@ -212,7 +212,7 @@ export function summarizeBlocks(
     );
     unresolved += new Set(unlinked.map((s) => s.avi || s.id)).size;
     const usesRemainingInventory =
-      !!b.drive && b.drive.inventoryMode !== 'total';
+      !!b.drive && b.drive.inventoryMode === 'remaining';
 
     const movement = usesRemainingInventory && b.drive
       ? driveMovement(
