@@ -1,6 +1,11 @@
 import { getRuntime } from '../runtime';
 import { auxiliaryAccess, auxJson, auxUuid } from '../domain/auxiliary';
-import { validQuick, type QuickReply } from '../domain/auxiliary-quick-import';
+import {
+  parseQuickGrid,
+  validQuick,
+  type QuickReply,
+} from '../domain/auxiliary-quick-import';
+import * as XLSX from 'xlsx';
 
 export async function GET(r: Request) {
   const a = await auxiliaryAccess(r);
@@ -23,11 +28,50 @@ export async function POST(r: Request) {
   const a = await auxiliaryAccess(r, true);
   if (a.error) return a.error;
   try {
-    const raw = await r.text();
-    if (raw.length > 2000000)
-      return auxJson({ error: 'Archivo demasiado grande.' }, 413);
-    const p = JSON.parse(raw),
-      db = getRuntime().DB!,
+    let p: {
+      action?: string;
+      entries?: QuickReply[];
+      id?: string;
+      revision?: number;
+      entry?: QuickReply;
+    };
+    if (r.headers.get('content-type')?.includes('multipart/form-data')) {
+      const form = await r.formData();
+      const file = form.get('file');
+      if (!file || typeof file === 'string')
+        return auxJson({ error: 'Envía un archivo Excel.' }, 400);
+      if (file.size > 8 * 1024 * 1024)
+        return auxJson({ error: 'Archivo demasiado grande.' }, 413);
+      try {
+        const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+        const sheet = workbook.Sheets[workbook.SheetNames[0]];
+        if (!sheet)
+          return auxJson({ error: 'El Excel no contiene hojas.' }, 400);
+        const grid = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
+          header: 1,
+          defval: '',
+          blankrows: true,
+        });
+        const parsed = parseQuickGrid(grid);
+        p = { action: 'import', entries: parsed.entries };
+      } catch (error) {
+        return auxJson(
+          {
+            error:
+              error instanceof Error
+                ? error.message
+                : 'No se pudo leer el Excel.',
+          },
+          400,
+        );
+      }
+    } else {
+      const raw = await r.text();
+      if (raw.length > 2000000)
+        return auxJson({ error: 'Archivo demasiado grande.' }, 413);
+      p = JSON.parse(raw);
+    }
+    const db = getRuntime().DB!,
       at = new Date().toISOString();
     if (p.action === 'import') {
       if (
@@ -74,7 +118,12 @@ export async function POST(r: Request) {
         added = result.reduce((n, x) => n + (x.meta.changes || 0), 0);
       return auxJson({ added, skipped: p.entries.length - added });
     }
-    if (!auxUuid(p.id) || !Number.isSafeInteger(p.revision) || p.revision < 1)
+    if (
+      !auxUuid(p.id) ||
+      typeof p.revision !== 'number' ||
+      !Number.isSafeInteger(p.revision) ||
+      p.revision < 1
+    )
       return auxJson({ error: 'Registro inválido.' }, 400);
     if (p.action === 'delete') {
       const result = await db
